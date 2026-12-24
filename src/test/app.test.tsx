@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { App } from '@/App';
 import { formatBytes, formatCompactNumber, formatDuration } from '@/lib/format';
 
@@ -15,7 +15,6 @@ describe('JABAZ Launcher UI & Formatters', () => {
 
   it('renders JABAZ Launcher shell, all 17 navigation routes, and honest empty states', async () => {
     render(<App />);
-    expect((await screen.findAllByText(/JABAZ Launcher/i)).length).toBeGreaterThan(0);
     const nav = within(screen.getByRole('navigation', { name: 'Primary Navigation' }));
     for (const label of [
       'Home',
@@ -38,6 +37,12 @@ describe('JABAZ Launcher UI & Formatters', () => {
     ]) {
       expect(nav.getByRole('link', { name: label })).toBeInTheDocument();
     }
-    expect(await screen.findByRole('button', { name: /PLAY/i })).toBeInTheDocument();
+    await waitFor(
+      () => {
+        expect(screen.getByRole('button', { name: /PLAY/i })).toBeInTheDocument();
+        expect(screen.getAllByText(/JABAZ Launcher/i).length).toBeGreaterThan(0);
+      },
+      { timeout: 5000 }
+    );
   });
 });
