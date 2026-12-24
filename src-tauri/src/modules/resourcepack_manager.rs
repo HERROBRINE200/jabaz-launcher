@@ -145,7 +145,10 @@ impl ResourcePackManager {
         let profile = self.profiles.get_profile(&profile_id)?;
         let dir = PathBuf::from(&profile.game_dir).join("resourcepacks");
         let new_name = if enabled {
-            file_name.strip_suffix(".disabled").unwrap_or(&file_name).to_string()
+            file_name
+                .strip_suffix(".disabled")
+                .unwrap_or(&file_name)
+                .to_string()
         } else if file_name.ends_with(".disabled") {
             file_name.clone()
         } else {
@@ -175,7 +178,9 @@ impl ResourcePackManager {
             .map_err(|_| LauncherError::NotFound("Resource pack not found".into()))
         })?;
         let profile = self.profiles.get_profile(&profile_id)?;
-        let path = PathBuf::from(&profile.game_dir).join("resourcepacks").join(&file_name);
+        let path = PathBuf::from(&profile.game_dir)
+            .join("resourcepacks")
+            .join(&file_name);
         if path.exists() {
             fs::remove_file(path)?;
         }

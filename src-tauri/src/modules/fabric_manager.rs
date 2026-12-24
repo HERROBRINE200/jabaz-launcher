@@ -34,7 +34,10 @@ impl FabricManager {
     }
 
     pub async fn list_loader_versions(&self, mc_version: &str) -> Result<Vec<LoaderVersionEntry>> {
-        let url = format!("{FABRIC_META_BASE}/versions/loader/{}", urlencoding::encode(mc_version));
+        let url = format!(
+            "{FABRIC_META_BASE}/versions/loader/{}",
+            urlencoding::encode(mc_version)
+        );
         let resp = self.client.get(&url).send().await?;
         if !resp.status().is_success() {
             return Err(LauncherError::Api {
@@ -67,7 +70,9 @@ impl FabricManager {
         if !resp.status().is_success() {
             return Err(LauncherError::Api {
                 status: resp.status().as_u16(),
-                message: format!("Failed to fetch Fabric profile JSON for {mc_version} / {loader_version}"),
+                message: format!(
+                    "Failed to fetch Fabric profile JSON for {mc_version} / {loader_version}"
+                ),
             });
         }
         let meta: VersionMetadata = resp.json().await?;

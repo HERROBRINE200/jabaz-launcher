@@ -127,3 +127,20 @@ impl Serialize for LauncherError {
 }
 
 pub type Result<T> = std::result::Result<T, LauncherError>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn serializes_ipc_errors_with_stable_codes() {
+        let err = LauncherError::Security("Path escape blocked".into());
+        let json = serde_json::to_value(&err).unwrap();
+        assert_eq!(json["code"], "SECURITY_ERROR");
+        assert!(json["message"].as_str().unwrap().contains("Path escape"));
+
+        let cfg = LauncherError::ConfigRequired("Client ID missing".into());
+        let json2 = serde_json::to_value(&cfg).unwrap();
+        assert_eq!(json2["code"], "CONFIG_REQUIRED");
+    }
+}

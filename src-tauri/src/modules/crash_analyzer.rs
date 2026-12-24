@@ -171,15 +171,22 @@ pub fn analyze_crash_text(
     let java_re = Regex::new(r"Java Version:\s*([^\r\n]+)").unwrap();
     let desc_re = Regex::new(r"Description:\s*([^\r\n]+)").unwrap();
 
-    let minecraft_version = mc_re.captures(content).and_then(|c| c.get(1)).map(|m| m.as_str().trim().to_string());
-    let java_version = java_re.captures(content).and_then(|c| c.get(1)).map(|m| m.as_str().trim().to_string());
+    let minecraft_version = mc_re
+        .captures(content)
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str().trim().to_string());
+    let java_version = java_re
+        .captures(content)
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str().trim().to_string());
     let summary = desc_re
         .captures(content)
         .and_then(|c| c.get(1))
         .map(|m| m.as_str().trim().to_string())
         .unwrap_or_else(|| "Unexpected game termination".into());
 
-    let (likely_cause, confidence, suggestions) = if lower.contains("unsupportedclassversionerror") {
+    let (likely_cause, confidence, suggestions) = if lower.contains("unsupportedclassversionerror")
+    {
         (
             "Java version mismatch (compiled for a newer Java major version)".to_string(),
             "likely".to_string(),
@@ -197,7 +204,10 @@ pub fn analyze_crash_text(
                 "Check for memory-leaking mods or excessively high render distances.".into(),
             ],
         )
-    } else if lower.contains("modresolutionexception") || lower.contains("missing or unsupported mandatory dependencies") || lower.contains("requires version") {
+    } else if lower.contains("modresolutionexception")
+        || lower.contains("missing or unsupported mandatory dependencies")
+        || lower.contains("requires version")
+    {
         (
             "Missing or incompatible mod dependency".to_string(),
             "likely".to_string(),
@@ -210,20 +220,22 @@ pub fn analyze_crash_text(
         (
             "Duplicate mod JAR detected in profile mods folder".to_string(),
             "likely".to_string(),
-            vec![
-                "Open Mod Manager and remove or disable duplicate copies of the same mod.".into(),
-            ],
+            vec!["Open Mod Manager and remove or disable duplicate copies of the same mod.".into()],
         )
     } else if lower.contains("mixinapplyerror") || lower.contains("critical injection failure") {
         (
             "Mod Mixin incompatibility or loader mismatch".to_string(),
             "possible".to_string(),
             vec![
-                "Verify every installed mod supports your exact Minecraft version and mod loader.".into(),
+                "Verify every installed mod supports your exact Minecraft version and mod loader."
+                    .into(),
                 "Disable recently added mods in batches to isolate the conflict.".into(),
             ],
         )
-    } else if lower.contains("glfw error") || lower.contains("pixel format not accelerated") || lower.contains("opengl") {
+    } else if lower.contains("glfw error")
+        || lower.contains("pixel format not accelerated")
+        || lower.contains("opengl")
+    {
         (
             "Graphics driver or OpenGL context error".to_string(),
             "possible".to_string(),
@@ -237,7 +249,8 @@ pub fn analyze_crash_text(
             "Cause could not be determined automatically from known signatures.".to_string(),
             "unknown".to_string(),
             vec![
-                "Review the full crash log excerpt below for the first 'Caused by:' exception.".into(),
+                "Review the full crash log excerpt below for the first 'Caused by:' exception."
+                    .into(),
                 "Try repairing the Minecraft installation in Versions / Installations.".into(),
             ],
         )

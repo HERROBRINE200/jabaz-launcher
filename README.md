@@ -68,7 +68,14 @@ cd src-tauri && cargo test
 npm run tauri dev
 ```
 
-See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for Microsoft OAuth Client ID and CurseForge API key setup, and [docs/WINDOWS_BUILD.md](docs/WINDOWS_BUILD.md) for producing the Windows NSIS installer and portable `.exe`.
+See also:
+- [docs/CONFIGURATION.md](docs/CONFIGURATION.md) — Microsoft OAuth Client ID, CurseForge API key, aur signed Ed25519 updater manifest setup
+- [docs/WINDOWS_BUILD.md](docs/WINDOWS_BUILD.md) — GitHub Actions (`windows-latest`) & local Windows 10/11 build instructions
+- [docs/TESTING_REPORT.md](docs/TESTING_REPORT.md) — Exact automated test results & release checklist
+- [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md) — Complete security audit findings & fixes
+- [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md) — Remaining external blockers & unexecuted E2E checks
+- [CHANGELOG.md](CHANGELOG.md) — Detailed changelog
+- `.github/workflows/windows-release.yml` — Automated Windows x64 NSIS installer & portable `.exe` build workflow
 
 ---
 

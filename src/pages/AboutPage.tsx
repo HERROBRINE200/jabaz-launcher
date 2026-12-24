@@ -1,8 +1,8 @@
-import { useState } from 'react';
-import { Lock, RefreshCw, ShieldCheck } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { KeyRound, Lock, RefreshCw, ShieldCheck } from 'lucide-react';
 import jabazLogo from '@/assets/jabaz-logo.png';
-import { GlassCard, PageHeader } from '@/components/ui/GlassPrimitives';
-import { api, extractErrorMessage } from '@/lib/api';
+import { GlassCard, Modal, PageHeader } from '@/components/ui/GlassPrimitives';
+import { api, extractErrorMessage, isTauriRuntime } from '@/lib/api';
 import { useLauncherStore } from '@/store/useLauncherStore';
 import type { UpdateCheckResult } from '@/types';
 
@@ -10,6 +10,14 @@ export function AboutPage() {
   const pushToast = useLauncherStore((s) => s.pushToast);
   const [update, setUpdate] = useState<UpdateCheckResult | null>(null);
   const [checking, setChecking] = useState(false);
+  const [hasPubKey, setHasPubKey] = useState(false);
+  const [keyModalOpen, setKeyModalOpen] = useState(false);
+  const [keyInput, setKeyInput] = useState('');
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    api.getUpdatePublicKeyStatus().then(setHasPubKey).catch(() => {});
+  }, []);
 
   async function checkUpdates() {
     setChecking(true);
@@ -17,7 +25,11 @@ export function AboutPage() {
       const res = await api.checkForUpdates();
       setUpdate(res);
     } catch (err) {
-      pushToast({ kind: 'error', title: 'Update check failed', message: extractErrorMessage(err) });
+      pushToast({
+        kind: 'error',
+        title: 'Update check fail hua',
+        message: extractErrorMessage(err),
+      });
     } finally {
       setChecking(false);
     }
@@ -38,16 +50,27 @@ export function AboutPage() {
             </p>
           </div>
         </div>
-        <button onClick={() => void checkUpdates()} disabled={checking} className="btn-primary text-xs">
-          <RefreshCw className={`h-4 w-4 ${checking ? 'animate-spin' : ''}`} />
-          Check for Updates
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => setKeyModalOpen(true)} className="btn-secondary text-xs">
+            <KeyRound className="h-4 w-4" />
+            {hasPubKey ? 'Ed25519 Key Configured' : 'Set Release Public Key'}
+          </button>
+          <button onClick={() => void checkUpdates()} disabled={checking} className="btn-primary text-xs">
+            <RefreshCw className={`h-4 w-4 ${checking ? 'animate-spin' : ''}`} />
+            Check for Updates
+          </button>
+        </div>
       </GlassCard>
 
       {update && (
         <GlassCard className="space-y-1.5 text-xs">
           <p className="font-semibold text-slate-100">
             Update Status ({update.channel} channel): {update.status.replace(/_/g, ' ')}
+            {update.signature_verified && (
+              <span className="ml-2 rounded bg-emerald-400/20 px-1.5 py-0.5 text-[10px] text-emerald-300">
+                Ed25519 Verified
+              </span>
+            )}
           </p>
           <p className="text-slate-300">{update.message}</p>
           {update.changelog && (
@@ -68,9 +91,9 @@ export function AboutPage() {
             <li>• Strict frontend/backend IPC separation via Tauri 2 capabilities.</li>
             <li>• OS credential storage with AES-256-GCM encrypted fallback.</li>
             <li>• Zero plaintext tokens or passwords stored or sent to JS.</li>
-            <li>• SHA-1 / SHA-256 / SHA-512 verification on downloaded files.</li>
-            <li>• Zip-slip & path traversal guards on all archive extractions.</li>
-            <li>• Ed25519 signature verification before update staging.</li>
+            <li>• HTTPS-only downloads + SHA-1 / SHA-256 / SHA-512 & size verification.</li>
+            <li>• Zip-slip, symlink & zip-bomb guards on all archive extractions.</li>
+            <li>• Canonical Ed25519 signed update manifest + downgrade rejection.</li>
           </ul>
         </GlassCard>
 
@@ -84,6 +107,49 @@ export function AboutPage() {
           </p>
         </GlassCard>
       </div>
+
+      <Modal
+        open={keyModalOpen}
+        title="Configure Update Signing Public Key"
+        description="64-character hex Ed25519 public key. Unsigned ya tampered updates hamesha reject honge."
+        onClose={() => setKeyModalOpen(false)}
+        maxWidth="max-w-md"
+      >
+        <form
+          className="space-y-4"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            try {
+              await api.setUpdatePublicKey(keyInput);
+              setHasPubKey(await api.getUpdatePublicKeyStatus());
+              setKeyInput('');
+              setKeyModalOpen(false);
+              pushToast({ kind: 'success', title: 'Release public key save ho gayi' });
+            } catch (err) {
+              pushToast({
+                kind: 'error',
+                title: 'Invalid public key',
+                message: extractErrorMessage(err),
+              });
+            }
+          }}
+        >
+          <input
+            value={keyInput}
+            onChange={(e) => setKeyInput(e.target.value)}
+            placeholder="64 hex chars Ed25519 public key"
+            className="input-glass font-mono text-xs"
+          />
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setKeyModalOpen(false)} className="btn-secondary">
+              Cancel
+            </button>
+            <button type="submit" className="btn-primary">
+              Save Key
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

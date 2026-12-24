@@ -82,7 +82,10 @@ impl ShaderManager {
         })
     }
 
-    pub fn check_shader_loader_dependency(&self, profile_id: &str) -> Result<ShaderDependencyStatus> {
+    pub fn check_shader_loader_dependency(
+        &self,
+        profile_id: &str,
+    ) -> Result<ShaderDependencyStatus> {
         let mods = self.mods.list_installed_mods(profile_id)?;
         let loader = mods.into_iter().find(|m| {
             m.enabled && {
@@ -178,7 +181,11 @@ impl ShaderManager {
         Ok(item)
     }
 
-    pub fn import_local_shader(&self, profile_id: &str, source_zip: &Path) -> Result<ShaderPackItem> {
+    pub fn import_local_shader(
+        &self,
+        profile_id: &str,
+        source_zip: &Path,
+    ) -> Result<ShaderPackItem> {
         let profile = self.profiles.get_profile(profile_id)?;
         let dir = PathBuf::from(&profile.game_dir).join("shaderpacks");
         fs::create_dir_all(&dir)?;
@@ -217,7 +224,9 @@ impl ShaderManager {
             .map_err(|_| LauncherError::NotFound("Shader pack not found".into()))
         })?;
         let profile = self.profiles.get_profile(&profile_id)?;
-        let path = PathBuf::from(&profile.game_dir).join("shaderpacks").join(&file_name);
+        let path = PathBuf::from(&profile.game_dir)
+            .join("shaderpacks")
+            .join(&file_name);
         if path.exists() {
             fs::remove_file(path)?;
         }

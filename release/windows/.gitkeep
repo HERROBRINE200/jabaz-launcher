@@ -1,0 +1,2 @@
+# Release artifacts produced by Windows CI (`.github/workflows/windows-release.yml`)
+# or a local Windows 10/11 build are placed here.

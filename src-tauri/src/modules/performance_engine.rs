@@ -71,7 +71,12 @@ impl PerformanceEngine {
         let (disk_total_gb, disk_available_gb) = disks
             .iter()
             .max_by_key(|d| d.total_space())
-            .map(|d| (d.total_space() / 1_073_741_824, d.available_space() / 1_073_741_824))
+            .map(|d| {
+                (
+                    d.total_space() / 1_073_741_824,
+                    d.available_space() / 1_073_741_824,
+                )
+            })
             .unwrap_or((0, 0));
 
         SystemResources {
@@ -163,7 +168,11 @@ impl PerformanceEngine {
     }
 
     /// Shows the exact diff between a profile's current settings and a preset before applying.
-    pub fn preview_preset_diff(&self, profile: &Profile, preset_id: &str) -> Result<Vec<SettingChange>> {
+    pub fn preview_preset_diff(
+        &self,
+        profile: &Profile,
+        preset_id: &str,
+    ) -> Result<Vec<SettingChange>> {
         let Some(preset) = self.list_presets().into_iter().find(|p| p.id == preset_id) else {
             return Ok(vec![]);
         };

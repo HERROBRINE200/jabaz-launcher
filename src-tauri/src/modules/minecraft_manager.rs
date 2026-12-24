@@ -1,5 +1,5 @@
 use crate::error::{LauncherError, Result};
-use crate::modules::authentication_manager::AuthenticationManager;
+use crate::modules::authentication_manager::{AuthenticationManager, LaunchAuthSession};
 use crate::modules::database::Database;
 use crate::modules::download_engine::{DownloadEngine, DownloadRequest};
 use crate::modules::fabric_manager::FabricManager;
@@ -24,7 +24,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter};
-use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstallationRecord {
@@ -80,8 +79,20 @@ struct AssetObject {
     size: u64,
 }
 
+/// Complete launch specification generated before spawning Java so every loader
+/// (Vanilla, Fabric, Quilt, Forge, NeoForge) can be thoroughly unit-tested offline.
+#[derive(Debug, Clone)]
+pub struct LaunchCommandSpec {
+    pub java_path: String,
+    pub game_dir: PathBuf,
+    pub effective_version_id: String,
+    pub main_class: String,
+    pub jvm_args: Vec<String>,
+    pub game_args: Vec<String>,
+}
+
 /// Orchestrates official Minecraft installation (Vanilla, Fabric, Quilt, Forge, NeoForge),
-/// SHA-1 verification/repair, launch argument compilation, and isolated child process spawning.
+/// SHA-1 verification/repair, full metadata inheritance & argument substitution, and isolated launch.
 #[derive(Clone)]
 pub struct MinecraftManager {
     client: Client,
@@ -185,7 +196,11 @@ impl MinecraftManager {
             }
         };
 
-        emit_stage("metadata", 5, &format!("Fetching official metadata for {mc_version}..."));
+        emit_stage(
+            "metadata",
+            5,
+            &format!("Fetching official metadata for {mc_version}..."),
+        );
         let base_meta = self.versions.fetch_version_metadata(mc_version).await?;
 
         // Persist base version JSON into versions/<mc_version>/<mc_version>.json
@@ -212,28 +227,41 @@ impl MinecraftManager {
             }
         }
 
-        // 2. Base vanilla libraries + natives
+        // 2. Logging config XML (official Log4j2 config when provided by Mojang metadata)
+        if let Some(log_cfg) = base_meta.logging.as_ref().and_then(|l| l.client.as_ref()) {
+            let dest = self.paths.assets.join("log_configs").join(&log_cfg.file.id);
+            ensure_under_root(&self.paths.assets, &dest)?;
+            download_queue.push(DownloadRequest {
+                label: format!("Logging config {}", log_cfg.file.id),
+                url: log_cfg.file.url.clone(),
+                dest_path: dest,
+                expected_hash: Some(log_cfg.file.sha1.clone()),
+            });
+        }
+
+        // 3. Base vanilla libraries + natives
         let (lib_requests, mut native_jars) = self.collect_library_downloads(&base_meta)?;
         download_queue.extend(lib_requests);
 
-        // 3. Mod loader profile merge (Fabric / Quilt) or installer fetch (Forge / NeoForge)
+        // 4. Mod loader profile merge (Fabric / Quilt) or installer execution (Forge / NeoForge)
         let mut effective_version_id = mc_version.to_string();
         let mut chosen_loader_version = loader_version.map(|s| s.to_string());
 
         match loader_norm.as_str() {
             "vanilla" => {}
             "fabric" => {
+                let available = self.fabric.list_loader_versions(mc_version).await?;
                 let lv = match chosen_loader_version.clone() {
                     Some(v) => v,
-                    None => self
-                        .fabric
-                        .list_loader_versions(mc_version)
-                        .await?
-                        .into_iter()
+                    None => available
+                        .iter()
                         .find(|v| v.stable)
-                        .or(self.fabric.list_loader_versions(mc_version).await?.into_iter().next())
-                        .ok_or_else(|| LauncherError::NotFound(format!("No Fabric loader for {mc_version}")))?
-                        .version,
+                        .or_else(|| available.first())
+                        .ok_or_else(|| {
+                            LauncherError::NotFound(format!("No Fabric loader for {mc_version}"))
+                        })?
+                        .version
+                        .clone(),
                 };
                 emit_stage("loader", 15, &format!("Resolving Fabric {lv} profile..."));
                 let loader_meta = self.fabric.fetch_profile_json(mc_version, &lv).await?;
@@ -250,16 +278,16 @@ impl MinecraftManager {
                 chosen_loader_version = Some(lv);
             }
             "quilt" => {
+                let available = self.quilt.list_loader_versions(mc_version).await?;
                 let lv = match chosen_loader_version.clone() {
                     Some(v) => v,
-                    None => self
-                        .quilt
-                        .list_loader_versions(mc_version)
-                        .await?
-                        .into_iter()
-                        .next()
-                        .ok_or_else(|| LauncherError::NotFound(format!("No Quilt loader for {mc_version}")))?
-                        .version,
+                    None => available
+                        .first()
+                        .ok_or_else(|| {
+                            LauncherError::NotFound(format!("No Quilt loader for {mc_version}"))
+                        })?
+                        .version
+                        .clone(),
                 };
                 emit_stage("loader", 15, &format!("Resolving Quilt {lv} profile..."));
                 let loader_meta = self.quilt.fetch_profile_json(mc_version, &lv).await?;
@@ -276,20 +304,29 @@ impl MinecraftManager {
                 chosen_loader_version = Some(lv);
             }
             "forge" => {
+                let available = self.forge.list_loader_versions(mc_version).await?;
                 let lv = match chosen_loader_version.clone() {
                     Some(v) => v,
-                    None => self
-                        .forge
-                        .list_loader_versions(mc_version)
-                        .await?
-                        .into_iter()
-                        .next()
-                        .ok_or_else(|| LauncherError::NotFound(format!("No Forge release found for {mc_version}")))?
-                        .version,
+                    None => available
+                        .first()
+                        .ok_or_else(|| {
+                            LauncherError::NotFound(format!(
+                                "No Forge release found for {mc_version}"
+                            ))
+                        })?
+                        .version
+                        .clone(),
                 };
-                emit_stage("loader", 15, &format!("Downloading official Forge {lv} installer..."));
+                emit_stage(
+                    "loader",
+                    15,
+                    &format!("Downloading official Forge {lv} installer..."),
+                );
                 let installer_url = ForgeManager::installer_url(mc_version, &lv);
-                let installer_path = self.paths.cache.join(format!("forge-{mc_version}-{lv}-installer.jar"));
+                let installer_path = self
+                    .paths
+                    .cache
+                    .join(format!("forge-{mc_version}-{lv}-installer.jar"));
                 self.downloader
                     .download_file(
                         DownloadRequest {
@@ -302,25 +339,54 @@ impl MinecraftManager {
                         app,
                     )
                     .await?;
-                effective_version_id = format!("{mc_version}-forge-{lv}");
-                let _ = self.run_java_installer(&installer_path, mc_version, base_meta.java_version.as_ref().map(|j| j.major_version))?;
+                self.run_java_installer(
+                    &installer_path,
+                    mc_version,
+                    base_meta.java_version.as_ref().map(|j| j.major_version),
+                )?;
+                effective_version_id = self
+                    .versions
+                    .find_installed_loader_version_id(mc_version, "forge", Some(&lv))
+                    .ok_or_else(|| {
+                        LauncherError::Launch(format!(
+                            "Forge installer finished but version metadata JSON for {mc_version}-{lv} was not found in versions/."
+                        ))
+                    })?;
+                if let Ok(resolved) = self
+                    .versions
+                    .resolve_metadata_chain(&effective_version_id)
+                    .await
+                {
+                    let (l_reqs, l_natives) = self.collect_library_downloads(&resolved)?;
+                    download_queue.extend(l_reqs);
+                    native_jars.extend(l_natives);
+                }
                 chosen_loader_version = Some(lv);
             }
             "neoforge" => {
+                let available = self.neoforge.list_loader_versions(mc_version).await?;
                 let lv = match chosen_loader_version.clone() {
                     Some(v) => v,
-                    None => self
-                        .neoforge
-                        .list_loader_versions(mc_version)
-                        .await?
-                        .into_iter()
-                        .next()
-                        .ok_or_else(|| LauncherError::NotFound(format!("No NeoForge release found for {mc_version}")))?
-                        .version,
+                    None => available
+                        .first()
+                        .ok_or_else(|| {
+                            LauncherError::NotFound(format!(
+                                "No NeoForge release found for {mc_version}"
+                            ))
+                        })?
+                        .version
+                        .clone(),
                 };
-                emit_stage("loader", 15, &format!("Downloading official NeoForge {lv} installer..."));
+                emit_stage(
+                    "loader",
+                    15,
+                    &format!("Downloading official NeoForge {lv} installer..."),
+                );
                 let installer_url = NeoForgeManager::installer_url(&lv);
-                let installer_path = self.paths.cache.join(format!("neoforge-{lv}-installer.jar"));
+                let installer_path = self
+                    .paths
+                    .cache
+                    .join(format!("neoforge-{lv}-installer.jar"));
                 self.downloader
                     .download_file(
                         DownloadRequest {
@@ -333,16 +399,38 @@ impl MinecraftManager {
                         app,
                     )
                     .await?;
-                effective_version_id = format!("neoforge-{lv}");
-                let _ = self.run_java_installer(&installer_path, mc_version, base_meta.java_version.as_ref().map(|j| j.major_version))?;
+                self.run_java_installer(
+                    &installer_path,
+                    mc_version,
+                    base_meta.java_version.as_ref().map(|j| j.major_version),
+                )?;
+                effective_version_id = self
+                    .versions
+                    .find_installed_loader_version_id(mc_version, "neoforge", Some(&lv))
+                    .ok_or_else(|| {
+                        LauncherError::Launch(format!(
+                            "NeoForge installer finished but version metadata JSON for {lv} was not found in versions/."
+                        ))
+                    })?;
+                if let Ok(resolved) = self
+                    .versions
+                    .resolve_metadata_chain(&effective_version_id)
+                    .await
+                {
+                    let (l_reqs, l_natives) = self.collect_library_downloads(&resolved)?;
+                    download_queue.extend(l_reqs);
+                    native_jars.extend(l_natives);
+                }
                 chosen_loader_version = Some(lv);
             }
             other => {
-                return Err(LauncherError::Validation(format!("Unsupported mod loader: {other}")));
+                return Err(LauncherError::Validation(format!(
+                    "Unsupported mod loader: {other}"
+                )));
             }
         }
 
-        // 4. Asset index & asset objects
+        // 5. Asset index & asset objects
         let mut assets_count = 0usize;
         if let Some(asset_idx) = &base_meta.asset_index {
             emit_stage("assets", 25, "Fetching Minecraft asset index...");
@@ -371,14 +459,22 @@ impl MinecraftManager {
                     continue;
                 }
                 let prefix = &obj.hash[..2];
-                let dest = self.paths.assets.join("objects").join(prefix).join(&obj.hash);
+                let dest = self
+                    .paths
+                    .assets
+                    .join("objects")
+                    .join(prefix)
+                    .join(&obj.hash);
                 if dest.exists() {
                     assets_count += 1;
                     continue;
                 }
                 download_queue.push(DownloadRequest {
                     label: format!("Asset {}", &obj.hash[..8]),
-                    url: format!("https://resources.download.minecraft.net/{prefix}/{}", obj.hash),
+                    url: format!(
+                        "https://resources.download.minecraft.net/{prefix}/{}",
+                        obj.hash
+                    ),
                     dest_path: dest,
                     expected_hash: Some(obj.hash.clone()),
                 });
@@ -390,7 +486,10 @@ impl MinecraftManager {
         emit_stage(
             "downloading",
             35,
-            &format!("Downloading {} files with SHA-1 verification...", download_queue.len()),
+            &format!(
+                "Downloading {} files with SHA-1 verification...",
+                download_queue.len()
+            ),
         );
 
         let app_clone = app.cloned();
@@ -420,17 +519,17 @@ impl MinecraftManager {
             )
             .await?;
 
-        // 5. Extract native libraries safely into version-isolated natives dir
+        // 6. Extract native libraries safely into version-isolated natives dir
         emit_stage("natives", 92, "Extracting native libraries safely...");
         let natives_dir = self.paths.natives.join(&effective_version_id);
         fs::create_dir_all(&natives_dir)?;
         for jar in native_jars {
             if jar.exists() {
-                let _ = safe_extract_zip(&jar, &natives_dir, None);
+                safe_extract_zip(&jar, &natives_dir, None)?;
             }
         }
 
-        // 6. Record installation in SQLite
+        // 7. Record installation in SQLite
         let now = Utc::now().to_rfc3339();
         let id = format!("{effective_version_id}:{loader_norm}");
         let record = InstallationRecord {
@@ -438,13 +537,18 @@ impl MinecraftManager {
             version_id: mc_version.to_string(),
             loader: loader_norm.clone(),
             loader_version: chosen_loader_version,
-            install_dir: self.paths.versions.join(&effective_version_id).to_string_lossy().to_string(),
+            install_dir: self
+                .paths
+                .versions
+                .join(&effective_version_id)
+                .to_string_lossy()
+                .to_string(),
             status: "installed".into(),
             client_sha1,
             total_files: (libraries_count + assets_count) as u64,
             verified_files: (libraries_count + assets_count) as u64,
             installed_at: Some(now.clone()),
-            last_verified_at: Some(now.clone()),
+            last_verified_at: Some(now),
         };
 
         self.db.with_conn(|conn| {
@@ -481,7 +585,11 @@ impl MinecraftManager {
             Ok(())
         })?;
 
-        emit_stage("done", 100, &format!("Installation complete for {effective_version_id}"));
+        emit_stage(
+            "done",
+            100,
+            &format!("Installation complete for {effective_version_id}"),
+        );
 
         Ok(InstallReport {
             installation: record,
@@ -556,11 +664,15 @@ impl MinecraftManager {
                 }
                 if let (Some(classifiers), Some(nat_map)) = (&dls.classifiers, &lib.natives) {
                     if let Some(raw_key) = nat_map.get(os_name) {
-                        let key = raw_key.replace("${arch}", if mojang_arch() == "x86" { "32" } else { "64" });
+                        let key = raw_key
+                            .replace("${arch}", if mojang_arch() == "x86" { "32" } else { "64" });
                         if let Some(nat_art) = classifiers.get(&key) {
                             let rel = match &nat_art.path {
                                 Some(p) => p.clone(),
-                                None => format!("{}-{key}.jar", VersionManager::maven_coord_to_path(&lib.name)?),
+                                None => format!(
+                                    "{}-{key}.jar",
+                                    VersionManager::maven_coord_to_path(&lib.name)?
+                                ),
                             };
                             if let Some(url) = &nat_art.url {
                                 let dest = self.paths.libraries.join(&rel);
@@ -598,13 +710,14 @@ impl MinecraftManager {
         mc_version: &str,
         app: Option<&AppHandle>,
     ) -> Result<RepairReport> {
-        let meta = self.versions.fetch_version_metadata(mc_version).await?;
-        let base_dir = self.paths.versions.join(mc_version);
+        let meta = self.versions.resolve_metadata_chain(mc_version).await?;
+        let jar_id = meta.jar.as_deref().unwrap_or(mc_version);
+        let base_dir = self.paths.versions.join(jar_id);
         let mut checked = 0usize;
         let mut bad_requests = Vec::new();
 
         if let Some(client_dl) = meta.downloads.as_ref().and_then(|d| d.client.as_ref()) {
-            let jar_path = base_dir.join(format!("{mc_version}.jar"));
+            let jar_path = base_dir.join(format!("{jar_id}.jar"));
             checked += 1;
             let ok = match (&client_dl.sha1, jar_path.exists()) {
                 (Some(hash), true) => verify_file_hash(&jar_path, hash).is_ok(),
@@ -614,7 +727,7 @@ impl MinecraftManager {
             if !ok {
                 if let Some(url) = &client_dl.url {
                     bad_requests.push(DownloadRequest {
-                        label: format!("Minecraft {mc_version} client"),
+                        label: format!("Minecraft {jar_id} client"),
                         url: url.clone(),
                         dest_path: jar_path,
                         expected_hash: client_dl.sha1.clone(),
@@ -664,8 +777,238 @@ impl MinecraftManager {
         })
     }
 
-    /// Launches a Minecraft profile with real authenticated session tokens, isolated game dir,
-    /// computed classpath, native paths, custom JVM flags, and optional quick-connect server.
+    /// Resolves the effective installed version ID for any loader (Vanilla, Fabric, Quilt, Forge, NeoForge).
+    pub fn resolve_effective_version_id(&self, profile: &Profile) -> Result<String> {
+        let loader = profile.loader.to_ascii_lowercase();
+        if loader == "vanilla" {
+            return Ok(profile.minecraft_version.clone());
+        }
+        if let Some(found) = self.versions.find_installed_loader_version_id(
+            &profile.minecraft_version,
+            &loader,
+            profile.loader_version.as_deref(),
+        ) {
+            return Ok(found);
+        }
+        // Fallback check against recorded SQLite installation directory.
+        if let Ok(records) = self.list_installations() {
+            if let Some(rec) = records.into_iter().find(|r| {
+                r.version_id == profile.minecraft_version
+                    && r.loader == loader
+                    && (profile.loader_version.is_none()
+                        || r.loader_version == profile.loader_version)
+            }) {
+                let dir_name = Path::new(&rec.install_dir)
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .map(String::from);
+                if let Some(id) = dir_name {
+                    if self
+                        .paths
+                        .versions
+                        .join(&id)
+                        .join(format!("{id}.json"))
+                        .exists()
+                    {
+                        return Ok(id);
+                    }
+                }
+            }
+        }
+        Err(LauncherError::Launch(format!(
+            "Installed {loader} metadata for Minecraft {} was not found. Please install or repair this version first.",
+            profile.minecraft_version
+        )))
+    }
+
+    /// Builds a complete, verified `LaunchCommandSpec` from merged version metadata.
+    pub fn build_launch_command_spec(
+        &self,
+        profile: &Profile,
+        merged_meta: &VersionMetadata,
+        java_path: String,
+        session: &LaunchAuthSession,
+        quick_connect: Option<&str>,
+    ) -> Result<LaunchCommandSpec> {
+        let game_dir = PathBuf::from(&profile.game_dir);
+        let effective_id = merged_meta.id.clone();
+        let natives_dir = self.paths.natives.join(&effective_id);
+        let jar_id = merged_meta
+            .jar
+            .as_deref()
+            .unwrap_or(&profile.minecraft_version);
+        let client_jar = self
+            .paths
+            .versions
+            .join(jar_id)
+            .join(format!("{jar_id}.jar"));
+        if !client_jar.exists() {
+            return Err(LauncherError::Launch(format!(
+                "Client JAR for {jar_id} is missing ({}). Install or repair this version first.",
+                client_jar.display()
+            )));
+        }
+
+        // Deduplicated classpath preserving leaf (loader) priority over parent (vanilla).
+        let mut cp_entries = Vec::new();
+        let mut seen_artifacts = HashSet::new();
+        for lib in &merged_meta.libraries {
+            if !VersionManager::is_rule_allowed(&lib.rules, &[]) {
+                continue;
+            }
+            let dedup_key = VersionManager::artifact_dedup_key(&lib.name);
+            let rel = lib
+                .downloads
+                .as_ref()
+                .and_then(|d| d.artifact.as_ref())
+                .and_then(|a| a.path.clone())
+                .or_else(|| VersionManager::maven_coord_to_path(&lib.name).ok());
+            if let Some(rel_path) = rel {
+                let full = self.paths.libraries.join(&rel_path);
+                if full.exists() && seen_artifacts.insert(dedup_key) {
+                    cp_entries.push(full.to_string_lossy().to_string());
+                }
+            }
+        }
+        cp_entries.push(client_jar.to_string_lossy().to_string());
+        let classpath = cp_entries.join(classpath_separator());
+
+        let asset_index_id = merged_meta
+            .asset_index
+            .as_ref()
+            .map(|a| a.id.clone())
+            .or_else(|| merged_meta.assets.clone())
+            .unwrap_or_else(|| profile.minecraft_version.clone());
+
+        let mut features: Vec<&str> = vec!["has_custom_resolution"];
+        if let Some(qc) = quick_connect.filter(|s| !s.trim().is_empty()) {
+            let _ = qc;
+            features.push("is_quick_play_multiplayer");
+        }
+
+        let mut vars: HashMap<&'static str, String> = HashMap::new();
+        vars.insert("auth_player_name", session.username.clone());
+        vars.insert("auth_uuid", session.uuid.clone());
+        vars.insert("auth_access_token", session.access_token.clone());
+        vars.insert("user_type", "msa".into());
+        vars.insert("version_name", effective_id.clone());
+        vars.insert("game_directory", game_dir.to_string_lossy().to_string());
+        vars.insert(
+            "assets_root",
+            self.paths.assets.to_string_lossy().to_string(),
+        );
+        vars.insert("assets_index_name", asset_index_id);
+        vars.insert(
+            "natives_directory",
+            natives_dir.to_string_lossy().to_string(),
+        );
+        vars.insert(
+            "library_directory",
+            self.paths.libraries.to_string_lossy().to_string(),
+        );
+        vars.insert("classpath", classpath.clone());
+        vars.insert("classpath_separator", classpath_separator().to_string());
+        vars.insert("launcher_name", "JABAZ-Launcher".into());
+        vars.insert("launcher_version", env!("CARGO_PKG_VERSION").to_string());
+        vars.insert(
+            "version_type",
+            merged_meta
+                .version_type
+                .clone()
+                .unwrap_or_else(|| "release".into()),
+        );
+        vars.insert("resolution_width", profile.resolution_width.to_string());
+        vars.insert("resolution_height", profile.resolution_height.to_string());
+        vars.insert("clientid", "jabaz-launcher".into());
+        vars.insert(
+            "auth_xuid",
+            session.xuid.clone().unwrap_or_else(|| "0".into()),
+        );
+        if let Some(qc) = quick_connect.filter(|s| !s.trim().is_empty()) {
+            vars.insert("quickPlayMultiplayer", qc.trim().to_string());
+        }
+
+        // Build JVM args
+        let mut jvm_args = vec![
+            format!("-Xms{}M", profile.ram_min_mb.max(512)),
+            format!(
+                "-Xmx{}M",
+                profile.ram_max_mb.max(profile.ram_min_mb.max(512))
+            ),
+            "-Dminecraft.launcher.brand=JABAZ-Launcher".to_string(),
+            format!("-Dminecraft.launcher.version={}", env!("CARGO_PKG_VERSION")),
+        ];
+
+        // Log4j2 config argument when provided and downloaded
+        if let Some(log_cfg) = merged_meta.logging.as_ref().and_then(|l| l.client.as_ref()) {
+            let log_xml = self.paths.assets.join("log_configs").join(&log_cfg.file.id);
+            if log_xml.exists() {
+                let replaced = log_cfg
+                    .argument
+                    .replace("${path}", &log_xml.to_string_lossy());
+                jvm_args.push(replaced);
+            }
+        }
+
+        // User-supplied JVM flags
+        for tok in split_shell_args(&profile.jvm_args) {
+            jvm_args.push(tok);
+        }
+
+        let has_metadata_jvm_cp;
+        if let Some(args_obj) = &merged_meta.arguments {
+            let resolved_jvm = resolve_argument_list(&args_obj.jvm, &features, &vars);
+            has_metadata_jvm_cp = resolved_jvm.iter().any(|a| a == "-cp" || a == "-classpath");
+            jvm_args.extend(resolved_jvm);
+        } else {
+            has_metadata_jvm_cp = false;
+            jvm_args.push(format!("-Djava.library.path={}", natives_dir.display()));
+        }
+
+        if !has_metadata_jvm_cp {
+            jvm_args.push("-cp".into());
+            jvm_args.push(classpath);
+        }
+
+        // Build Game args (modern structured arguments OR legacy minecraftArguments string)
+        let mut game_args = if let Some(args_obj) = &merged_meta.arguments {
+            if !args_obj.game.is_empty() {
+                resolve_argument_list(&args_obj.game, &features, &vars)
+            } else if let Some(legacy) = &merged_meta.minecraft_arguments {
+                resolve_legacy_arguments(legacy, &vars)
+            } else {
+                vec![]
+            }
+        } else if let Some(legacy) = &merged_meta.minecraft_arguments {
+            resolve_legacy_arguments(legacy, &vars)
+        } else {
+            vec![]
+        };
+
+        if profile.fullscreen && !game_args.iter().any(|a| a == "--fullscreen") {
+            game_args.push("--fullscreen".into());
+        }
+
+        if let Some(qc) = quick_connect.filter(|s| !s.trim().is_empty()) {
+            let qc_trimmed = sanitize_quick_connect(qc)?;
+            if !game_args.iter().any(|a| a == "--quickPlayMultiplayer") {
+                game_args.push("--quickPlayMultiplayer".into());
+                game_args.push(qc_trimmed);
+            }
+        }
+
+        Ok(LaunchCommandSpec {
+            java_path,
+            game_dir,
+            effective_version_id: effective_id,
+            main_class: merged_meta.main_class.clone(),
+            jvm_args,
+            game_args,
+        })
+    }
+
+    /// Launches a Minecraft profile (Vanilla, Fabric, Quilt, Forge, NeoForge) with real
+    /// authenticated session tokens, merged loader metadata, and isolated game directory.
     pub async fn launch_profile(
         &self,
         profile: &Profile,
@@ -674,45 +1017,66 @@ impl MinecraftManager {
         app: Option<&AppHandle>,
     ) -> Result<ActiveGameSession> {
         let session = auth.resolve_launch_session().await?;
+        let effective_id = self.resolve_effective_version_id(profile)?;
 
-        let base_meta = self
-            .versions
-            .fetch_version_metadata(&profile.minecraft_version)
-            .await?;
-
-        let loader_meta = match profile.loader.to_ascii_lowercase().as_str() {
-            "fabric" => {
-                let lv = profile
-                    .loader_version
-                    .as_deref()
-                    .ok_or_else(|| LauncherError::Launch("Fabric loader version is not set on this profile.".into()))?;
-                let id = format!("fabric-loader-{lv}-{}", profile.minecraft_version);
-                let p = self.paths.versions.join(&id).join(format!("{id}.json"));
-                if p.exists() {
-                    Some(serde_json::from_str::<VersionMetadata>(&fs::read_to_string(p)?)?)
-                } else {
-                    Some(self.fabric.fetch_profile_json(&profile.minecraft_version, lv).await?)
-                }
+        // For Fabric/Quilt, ensure profile JSON exists locally or fetch it.
+        if profile.loader.eq_ignore_ascii_case("fabric")
+            && !self
+                .paths
+                .versions
+                .join(&effective_id)
+                .join(format!("{effective_id}.json"))
+                .exists()
+        {
+            if let Some(lv) = profile.loader_version.as_deref() {
+                let meta = self
+                    .fabric
+                    .fetch_profile_json(&profile.minecraft_version, lv)
+                    .await?;
+                let dir = self.paths.versions.join(&meta.id);
+                fs::create_dir_all(&dir)?;
+                fs::write(
+                    dir.join(format!("{}.json", meta.id)),
+                    serde_json::to_string_pretty(&meta)?,
+                )?;
             }
-            "quilt" => {
-                let lv = profile
-                    .loader_version
-                    .as_deref()
-                    .ok_or_else(|| LauncherError::Launch("Quilt loader version is not set on this profile.".into()))?;
-                let id = format!("quilt-loader-{lv}-{}", profile.minecraft_version);
-                let p = self.paths.versions.join(&id).join(format!("{id}.json"));
-                if p.exists() {
-                    Some(serde_json::from_str::<VersionMetadata>(&fs::read_to_string(p)?)?)
-                } else {
-                    Some(self.quilt.fetch_profile_json(&profile.minecraft_version, lv).await?)
-                }
+        } else if profile.loader.eq_ignore_ascii_case("quilt")
+            && !self
+                .paths
+                .versions
+                .join(&effective_id)
+                .join(format!("{effective_id}.json"))
+                .exists()
+        {
+            if let Some(lv) = profile.loader_version.as_deref() {
+                let meta = self
+                    .quilt
+                    .fetch_profile_json(&profile.minecraft_version, lv)
+                    .await?;
+                let dir = self.paths.versions.join(&meta.id);
+                fs::create_dir_all(&dir)?;
+                fs::write(
+                    dir.join(format!("{}.json", meta.id)),
+                    serde_json::to_string_pretty(&meta)?,
+                )?;
             }
-            _ => None,
-        };
+        }
 
-        let java_major = base_meta.java_version.as_ref().map(|j| j.major_version);
+        let merged_meta = self.versions.resolve_metadata_chain(&effective_id).await?;
+        let java_major = merged_meta.java_version.as_ref().map(|j| j.major_version);
         let java_path = match &profile.java_path {
-            Some(p) if !p.trim().is_empty() => p.clone(),
+            Some(p) if !p.trim().is_empty() => {
+                let validated = JavaManager::validate_executable(p)?;
+                let required =
+                    JavaManager::required_java_major(&profile.minecraft_version, java_major);
+                if validated.major < required {
+                    return Err(LauncherError::Java(format!(
+                        "Selected Java {} is too old for Minecraft {} (requires Java {}+).",
+                        validated.major, profile.minecraft_version, required
+                    )));
+                }
+                p.clone()
+            }
             _ => self
                 .java
                 .check_compatibility(&profile.minecraft_version, java_major)
@@ -725,117 +1089,22 @@ impl MinecraftManager {
                 })?,
         };
 
-        let game_dir = PathBuf::from(&profile.game_dir);
-        fs::create_dir_all(&game_dir)?;
-
-        let effective_id = loader_meta
-            .as_ref()
-            .map(|m| m.id.clone())
-            .unwrap_or_else(|| profile.minecraft_version.clone());
-
-        let natives_dir = self.paths.natives.join(&effective_id);
+        let spec = self.build_launch_command_spec(
+            profile,
+            &merged_meta,
+            java_path,
+            &session,
+            quick_connect.as_deref(),
+        )?;
+        fs::create_dir_all(&spec.game_dir)?;
+        let natives_dir = self.paths.natives.join(&spec.effective_version_id);
         fs::create_dir_all(&natives_dir)?;
 
-        // Build classpath (loader libraries first, then vanilla libraries, then client jar)
-        let mut cp_entries: Vec<String> = Vec::new();
-        let mut seen_cp = HashSet::new();
-        for meta in [loader_meta.as_ref(), Some(&base_meta)].into_iter().flatten() {
-            for lib in &meta.libraries {
-                if !VersionManager::is_rule_allowed(&lib.rules, &[]) {
-                    continue;
-                }
-                let rel = lib
-                    .downloads
-                    .as_ref()
-                    .and_then(|d| d.artifact.as_ref())
-                    .and_then(|a| a.path.clone())
-                    .or_else(|| VersionManager::maven_coord_to_path(&lib.name).ok());
-                if let Some(rel_path) = rel {
-                    let full = self.paths.libraries.join(&rel_path);
-                    let key = full.to_string_lossy().to_string();
-                    if full.exists() && seen_cp.insert(key.clone()) {
-                        cp_entries.push(key);
-                    }
-                }
-            }
-        }
-        let client_jar = self
-            .paths
-            .versions
-            .join(&profile.minecraft_version)
-            .join(format!("{}.jar", profile.minecraft_version));
-        if !client_jar.exists() {
-            return Err(LauncherError::Launch(format!(
-                "Client JAR for {} is missing. Install or repair this version first.",
-                profile.minecraft_version
-            )));
-        }
-        cp_entries.push(client_jar.to_string_lossy().to_string());
-        let classpath = cp_entries.join(classpath_separator());
-
-        let main_class = loader_meta
-            .as_ref()
-            .map(|m| m.main_class.as_str())
-            .unwrap_or(base_meta.main_class.as_str());
-
-        let asset_index_id = base_meta
-            .asset_index
-            .as_ref()
-            .map(|a| a.id.clone())
-            .or_else(|| base_meta.assets.clone())
-            .unwrap_or_else(|| profile.minecraft_version.clone());
-
-        let mut cmd = Command::new(&java_path);
-        cmd.current_dir(&game_dir);
-
-        // Memory and user JVM args
-        cmd.arg(format!("-Xms{}M", profile.ram_min_mb.max(512)));
-        cmd.arg(format!("-Xmx{}M", profile.ram_max_mb.max(profile.ram_min_mb.max(512))));
-        cmd.arg(format!("-Djava.library.path={}", natives_dir.display()));
-        cmd.arg("-Dminecraft.launcher.brand=JABAZ-Launcher");
-        cmd.arg("-Dminecraft.launcher.version=1.0.0");
-
-        for tok in split_shell_args(&profile.jvm_args) {
-            cmd.arg(tok);
-        }
-
-        cmd.arg("-cp").arg(&classpath);
-        cmd.arg(main_class);
-
-        // Game arguments
-        cmd.args([
-            "--username",
-            &session.username,
-            "--version",
-            &effective_id,
-            "--gameDir",
-            &game_dir.to_string_lossy(),
-            "--assetsDir",
-            &self.paths.assets.to_string_lossy(),
-            "--assetIndex",
-            &asset_index_id,
-            "--uuid",
-            &session.uuid,
-            "--accessToken",
-            &session.access_token,
-            "--userType",
-            "msa",
-            "--versionType",
-            &base_meta.version_type,
-            "--width",
-            &profile.resolution_width.to_string(),
-            "--height",
-            &profile.resolution_height.to_string(),
-        ]);
-
-        if profile.fullscreen {
-            cmd.arg("--fullscreen");
-        }
-
-        if let Some(addr) = quick_connect.filter(|s| !s.trim().is_empty()) {
-            cmd.args(["--quickPlayMultiplayer", addr.trim()]);
-        }
-
+        let mut cmd = Command::new(&spec.java_path);
+        cmd.current_dir(&spec.game_dir);
+        cmd.args(&spec.jvm_args);
+        cmd.arg(&spec.main_class);
+        cmd.args(&spec.game_args);
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
 
         let mut child = cmd
@@ -848,7 +1117,7 @@ impl MinecraftManager {
             profile_name: profile.name.clone(),
             pid,
             started_at: started_at.clone(),
-            version_id: effective_id.clone(),
+            version_id: spec.effective_version_id.clone(),
         };
 
         if let Ok(mut map) = self.running.lock() {
@@ -927,12 +1196,79 @@ impl MinecraftManager {
             }
         });
 
-        // Prevent unused warning on self.client if feature checks skip it
         let _ = &self.client;
-        let _ = Uuid::nil();
-
         Ok(active)
     }
+}
+
+/// Evaluates Mojang structured argument entries (string or `{ rules, value }`) and performs variable substitution.
+pub fn resolve_argument_list(
+    entries: &[serde_json::Value],
+    enabled_features: &[&str],
+    vars: &HashMap<&str, String>,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for entry in entries {
+        if let Some(s) = entry.as_str() {
+            out.push(substitute_vars(s, vars));
+        } else if let Some(obj) = entry.as_object() {
+            let rules: Vec<crate::modules::version_manager::Rule> = obj
+                .get("rules")
+                .and_then(|r| serde_json::from_value(r.clone()).ok())
+                .unwrap_or_default();
+            if !VersionManager::is_rule_allowed(&rules, enabled_features) {
+                continue;
+            }
+            if let Some(val) = obj.get("value") {
+                if let Some(s) = val.as_str() {
+                    out.push(substitute_vars(s, vars));
+                } else if let Some(arr) = val.as_array() {
+                    for item in arr {
+                        if let Some(s) = item.as_str() {
+                            out.push(substitute_vars(s, vars));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Parses pre-1.13 legacy `minecraftArguments` string with variable substitution.
+pub fn resolve_legacy_arguments(raw: &str, vars: &HashMap<&str, String>) -> Vec<String> {
+    raw.split_whitespace()
+        .map(|tok| substitute_vars(tok, vars))
+        .collect()
+}
+
+pub fn substitute_vars(template: &str, vars: &HashMap<&str, String>) -> String {
+    let mut result = template.to_string();
+    for (k, v) in vars {
+        let needle = format!("${{{k}}}");
+        if result.contains(&needle) {
+            result = result.replace(&needle, v);
+        }
+    }
+    result
+}
+
+fn sanitize_quick_connect(raw: &str) -> Result<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(LauncherError::Validation(
+            "Server address cannot be empty".into(),
+        ));
+    }
+    if trimmed
+        .chars()
+        .any(|c| c.is_whitespace() || c == '\0' || c == ';')
+    {
+        return Err(LauncherError::Security(
+            "Invalid characters in quick-connect server address".into(),
+        ));
+    }
+    Ok(trimmed.to_string())
 }
 
 fn split_shell_args(raw: &str) -> Vec<String> {
@@ -954,4 +1290,197 @@ fn split_shell_args(raw: &str) -> Vec<String> {
         args.push(current);
     }
     args
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::modules::version_manager::{JavaVersionRef, LibraryEntry, VersionArguments};
+    use tempfile::tempdir;
+
+    fn test_manager(root: &Path) -> (MinecraftManager, LauncherPaths) {
+        let paths = LauncherPaths::from_root(root.to_path_buf()).unwrap();
+        let db = Database::open(&paths.database).unwrap();
+        let client = Client::new();
+        let dl = DownloadEngine::new(client.clone(), db.clone(), 2);
+        let versions = VersionManager::new(
+            client.clone(),
+            db.clone(),
+            paths.versions.clone(),
+            paths.cache.clone(),
+        );
+        let fabric = FabricManager::new(client.clone());
+        let quilt = QuiltManager::new(client.clone());
+        let forge = ForgeManager::new(client.clone());
+        let neoforge = NeoForgeManager::new(client.clone());
+        let java = JavaManager::new(client.clone(), paths.runtimes.clone());
+        (
+            MinecraftManager::new(
+                client,
+                db,
+                paths.clone(),
+                versions,
+                fabric,
+                quilt,
+                forge,
+                neoforge,
+                java,
+                dl,
+            ),
+            paths,
+        )
+    }
+
+    #[test]
+    fn substitutes_modern_and_legacy_arguments_with_rules() {
+        let mut vars = HashMap::new();
+        vars.insert("auth_player_name", "JabazPlayer".into());
+        vars.insert("auth_uuid", "1234".into());
+        vars.insert("auth_access_token", "tok".into());
+        vars.insert("auth_xuid", "9999".into());
+        vars.insert("clientid", "cid".into());
+        vars.insert("classpath_separator", ":".into());
+        vars.insert("library_directory", "/libs".into());
+
+        let entries = vec![
+            serde_json::json!("--username"),
+            serde_json::json!("${auth_player_name}"),
+            serde_json::json!({
+                "rules": [{ "action": "allow", "features": { "has_custom_resolution": true } }],
+                "value": ["--xuid", "${auth_xuid}", "--clientId", "${clientid}"]
+            }),
+            serde_json::json!({
+                "rules": [{ "action": "allow", "features": { "is_demo_user": true } }],
+                "value": "--demo"
+            }),
+        ];
+        let resolved = resolve_argument_list(&entries, &["has_custom_resolution"], &vars);
+        assert_eq!(
+            resolved,
+            vec![
+                "--username",
+                "JabazPlayer",
+                "--xuid",
+                "9999",
+                "--clientId",
+                "cid"
+            ]
+        );
+
+        let legacy =
+            resolve_legacy_arguments("--username ${auth_player_name} --uuid ${auth_uuid}", &vars);
+        assert_eq!(legacy, vec!["--username", "JabazPlayer", "--uuid", "1234"]);
+    }
+
+    #[test]
+    fn builds_forge_launch_spec_with_library_directory_and_deduped_classpath() {
+        let dir = tempdir().unwrap();
+        let (mgr, paths) = test_manager(dir.path());
+
+        let ver_dir = paths.versions.join("1.21.1");
+        fs::create_dir_all(&ver_dir).unwrap();
+        fs::write(ver_dir.join("1.21.1.jar"), b"fake-client").unwrap();
+
+        let asm_old = paths.libraries.join("org/ow2/asm/asm/9.6/asm-9.6.jar");
+        let asm_new = paths.libraries.join("org/ow2/asm/asm/9.7/asm-9.7.jar");
+        fs::create_dir_all(asm_old.parent().unwrap()).unwrap();
+        fs::create_dir_all(asm_new.parent().unwrap()).unwrap();
+        fs::write(&asm_old, b"old").unwrap();
+        fs::write(&asm_new, b"new").unwrap();
+
+        let merged = VersionMetadata {
+            id: "1.21.1-forge-52.0.1".into(),
+            version_type: Some("release".into()),
+            main_class: "cpw.mods.bootstraplauncher.BootstrapLauncher".into(),
+            inherits_from: Some("1.21.1".into()),
+            jar: Some("1.21.1".into()),
+            asset_index: None,
+            assets: Some("17".into()),
+            downloads: None,
+            java_version: Some(JavaVersionRef {
+                component: None,
+                major_version: 21,
+            }),
+            libraries: vec![
+                LibraryEntry {
+                    name: "org.ow2.asm:asm:9.7".into(),
+                    downloads: None,
+                    url: None,
+                    rules: vec![],
+                    natives: None,
+                    extract: None,
+                },
+                LibraryEntry {
+                    name: "org.ow2.asm:asm:9.6".into(),
+                    downloads: None,
+                    url: None,
+                    rules: vec![],
+                    natives: None,
+                    extract: None,
+                },
+            ],
+            arguments: Some(VersionArguments {
+                jvm: vec![
+                    serde_json::json!("-DlibraryDirectory=${library_directory}"),
+                    serde_json::json!("-Djava.library.path=${natives_directory}"),
+                ],
+                game: vec![
+                    serde_json::json!("--launchTarget"),
+                    serde_json::json!("forgeclient"),
+                    serde_json::json!("--username"),
+                    serde_json::json!("${auth_player_name}"),
+                ],
+            }),
+            minecraft_arguments: None,
+            logging: None,
+        };
+
+        let profile = Profile {
+            id: "p1".into(),
+            name: "Forge Test".into(),
+            icon: "cube".into(),
+            minecraft_version: "1.21.1".into(),
+            loader: "forge".into(),
+            loader_version: Some("52.0.1".into()),
+            java_path: None,
+            ram_min_mb: 2048,
+            ram_max_mb: 4096,
+            resolution_width: 1280,
+            resolution_height: 720,
+            fullscreen: false,
+            jvm_args: String::new(),
+            game_dir: paths.instances.join("p1").to_string_lossy().to_string(),
+            is_default: true,
+            performance_preset: "balanced".into(),
+            notes: String::new(),
+            last_played_at: None,
+            play_time_seconds: 0,
+            created_at: String::new(),
+            updated_at: String::new(),
+        };
+        let session = LaunchAuthSession {
+            username: "Tester".into(),
+            uuid: "uuid-1".into(),
+            access_token: "token-1".into(),
+            xuid: Some("xuid-1".into()),
+        };
+
+        let spec = mgr
+            .build_launch_command_spec(&profile, &merged, "/usr/bin/java".into(), &session, None)
+            .unwrap();
+        assert_eq!(
+            spec.main_class,
+            "cpw.mods.bootstraplauncher.BootstrapLauncher"
+        );
+        assert!(spec
+            .jvm_args
+            .iter()
+            .any(|a| a.contains(&paths.libraries.to_string_lossy().to_string())));
+        let cp_idx = spec.jvm_args.iter().position(|a| a == "-cp").unwrap();
+        let cp_val = &spec.jvm_args[cp_idx + 1];
+        assert!(cp_val.contains("asm-9.7.jar"));
+        assert!(!cp_val.contains("asm-9.6.jar"));
+        assert!(spec.game_args.contains(&"forgeclient".to_string()));
+        assert!(spec.game_args.contains(&"Tester".to_string()));
+    }
 }

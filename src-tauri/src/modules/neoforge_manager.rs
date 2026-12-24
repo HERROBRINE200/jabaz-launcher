@@ -61,7 +61,9 @@ impl NeoForgeManager {
     }
 
     pub fn installer_url(neoforge_version: &str) -> String {
-        format!("{NEOFORGE_MAVEN_BASE}/{neoforge_version}/neoforge-{neoforge_version}-installer.jar")
+        format!(
+            "{NEOFORGE_MAVEN_BASE}/{neoforge_version}/neoforge-{neoforge_version}-installer.jar"
+        )
     }
 }
 
@@ -70,7 +72,10 @@ pub fn mc_to_neoforge_prefix(mc_version: &str) -> Option<String> {
     let parts: Vec<&str> = mc_version.split('.').collect();
     if parts.len() >= 2 && parts[0] == "1" {
         let minor = parts[1].parse::<u32>().ok()?;
-        let patch = parts.get(2).and_then(|p| p.parse::<u32>().ok()).unwrap_or(0);
+        let patch = parts
+            .get(2)
+            .and_then(|p| p.parse::<u32>().ok())
+            .unwrap_or(0);
         if minor >= 20 {
             return Some(format!("{minor}.{patch}."));
         }

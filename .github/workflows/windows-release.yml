@@ -1,0 +1,92 @@
+name: Build Windows Installer & Portable Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_channel:
+        description: 'Release channel (stable / beta / developer)'
+        required: false
+        default: 'stable'
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-x64:
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Setup Rust stable (MSVC x64)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+          components: rustfmt, clippy
+
+      - name: Cache Cargo registry & target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: 'src-tauri -> target'
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build & test frontend
+        run: |
+          npm run build
+          npm test
+
+      - name: Run Rust formatting, Clippy & tests
+        working-directory: src-tauri
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --all-targets --all-features -- -D warnings
+          cargo test --all
+
+      - name: Inspect Tauri environment
+        run: npx tauri info
+
+      - name: Build Windows NSIS installer & executable
+        run: npx tauri build --target x86_64-pc-windows-msvc --bundles nsis
+
+      - name: Stage release artifacts into release/windows/
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release/windows | Out-Null
+          $nsisDir = "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis"
+          $setupExe = Get-ChildItem "$nsisDir/*-setup.exe" | Select-Object -First 1
+          if (-not $setupExe) { throw "NSIS installer not found in $nsisDir" }
+          Copy-Item $setupExe.FullName "release/windows/JABAZ-Launcher-Setup-x64.exe"
+
+          $portableExe = "src-tauri/target/x86_64-pc-windows-msvc/release/jabaz-launcher.exe"
+          if (-not (Test-Path $portableExe)) { throw "Portable executable not found at $portableExe" }
+          Copy-Item $portableExe "release/windows/JABAZ-Launcher-Portable-x64.exe"
+
+          # Generate SHA-256 checksums for verification
+          Get-FileHash "release/windows/*.exe" -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
+            Out-File -Encoding ascii "release/windows/SHA256SUMS.txt"
+
+          Get-ChildItem release/windows
+
+      - name: Upload Windows Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: jabaz-launcher-windows-x64
+          path: |
+            release/windows/JABAZ-Launcher-Setup-x64.exe
+            release/windows/JABAZ-Launcher-Portable-x64.exe
+            release/windows/SHA256SUMS.txt
+          if-no-files-found: error

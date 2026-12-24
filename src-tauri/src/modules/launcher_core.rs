@@ -14,6 +14,9 @@ pub const MAX_ARCHIVE_EXTRACTED_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 /// Maximum single file size inside an extracted archive (512 MiB).
 pub const MAX_ARCHIVE_ENTRY_BYTES: u64 = 512 * 1024 * 1024;
 
+/// Maximum number of entries allowed in a single archive to mitigate zip-bomb metadata exhaustion.
+pub const MAX_ARCHIVE_ENTRIES: usize = 50_000;
+
 /// Canonical directory layout for JABAZ Launcher.
 /// Uses an isolated directory separate from the user's vanilla `.minecraft` folder.
 #[derive(Debug, Clone)]
@@ -28,6 +31,7 @@ pub struct LauncherPaths {
     pub instances: PathBuf,
     pub runtimes: PathBuf,
     pub downloads: PathBuf,
+    pub updates: PathBuf,
     pub backups: PathBuf,
     pub cache: PathBuf,
     pub logs: PathBuf,
@@ -49,6 +53,7 @@ impl LauncherPaths {
             instances: root.join("instances"),
             runtimes: root.join("runtimes"),
             downloads: root.join("downloads"),
+            updates: root.join("updates"),
             backups: root.join("backups"),
             cache: root.join("cache"),
             logs: root.join("logs"),
@@ -61,8 +66,9 @@ impl LauncherPaths {
     }
 
     pub fn default_os() -> Result<Self> {
-        let base = dirs::data_dir()
-            .ok_or_else(|| LauncherError::Io("Could not locate OS application data directory".into()))?;
+        let base = dirs::data_dir().ok_or_else(|| {
+            LauncherError::Io("Could not locate OS application data directory".into())
+        })?;
         Self::from_root(base.join("JABAZLauncher"))
     }
 
@@ -77,6 +83,7 @@ impl LauncherPaths {
             &self.instances,
             &self.runtimes,
             &self.downloads,
+            &self.updates,
             &self.backups,
             &self.cache,
             &self.logs,
@@ -99,13 +106,21 @@ impl LauncherPaths {
 pub fn sanitize_identifier(input: &str) -> Result<String> {
     let trimmed = input.trim();
     if trimmed.is_empty() {
-        return Err(LauncherError::Validation("Identifier cannot be empty".into()));
+        return Err(LauncherError::Validation(
+            "Identifier cannot be empty".into(),
+        ));
     }
     if trimmed.len() > 128 {
         return Err(LauncherError::Validation("Identifier is too long".into()));
     }
-    if trimmed.contains("..") || trimmed.contains('/') || trimmed.contains('\\') || trimmed.contains('\0') {
-        return Err(LauncherError::Security(format!("Illegal path characters in identifier: {trimmed}")));
+    if trimmed.contains("..")
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains('\0')
+    {
+        return Err(LauncherError::Security(format!(
+            "Illegal path characters in identifier: {trimmed}"
+        )));
     }
     Ok(trimmed.to_string())
 }
@@ -129,19 +144,32 @@ pub fn sanitize_filename(name: &str) -> Result<String> {
     Ok(cleaned)
 }
 
+/// Ensures an external URL strictly uses `https://`.
+pub fn ensure_https_url(raw: &str) -> Result<url::Url> {
+    let parsed = url::Url::parse(raw.trim())
+        .map_err(|e| LauncherError::Validation(format!("Invalid URL: {e}")))?;
+    if parsed.scheme() != "https" {
+        return Err(LauncherError::Security(format!(
+            "Insecure URL scheme '{}' rejected; HTTPS is required.",
+            parsed.scheme()
+        )));
+    }
+    Ok(parsed)
+}
+
 /// Guarantees that `candidate` resolves strictly inside `root` without escaping via `..` or symlinks.
 pub fn ensure_under_root(root: &Path, candidate: &Path) -> Result<PathBuf> {
-    // Reject explicit parent directory traversal components.
     for comp in candidate.components() {
         if matches!(comp, Component::ParentDir) {
-            return Err(LauncherError::Security("Path traversal component '..' is not allowed".into()));
+            return Err(LauncherError::Security(
+                "Path traversal component '..' is not allowed".into(),
+            ));
         }
     }
     let root_norm = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let candidate_norm = if candidate.exists() {
         fs::canonicalize(candidate)?
     } else {
-        // Canonicalize the nearest existing ancestor, then re-attach remaining segments.
         let mut ancestor = candidate;
         let mut tail = Vec::new();
         while !ancestor.exists() {
@@ -169,17 +197,53 @@ pub fn ensure_under_root(root: &Path, candidate: &Path) -> Result<PathBuf> {
     Ok(candidate_norm)
 }
 
-/// Safely extracts a ZIP archive to `dest_dir` with zip-slip protection and size caps.
+/// Safely extracts a ZIP archive to `dest_dir` with zip-slip, symlink, and zip-bomb protection.
 /// Optionally filters entries by `prefix` (e.g. `"overrides/"` for `.mrpack`).
-pub fn safe_extract_zip(archive_path: &Path, dest_dir: &Path, strip_prefix: Option<&str>) -> Result<Vec<PathBuf>> {
+pub fn safe_extract_zip(
+    archive_path: &Path,
+    dest_dir: &Path,
+    strip_prefix: Option<&str>,
+) -> Result<Vec<PathBuf>> {
+    safe_extract_zip_with_options(archive_path, dest_dir, strip_prefix, false)
+}
+
+/// Safely extracts a ZIP archive with explicit overwrite control.
+/// When `skip_existing` is true, pre-existing files are preserved rather than silently overwritten.
+pub fn safe_extract_zip_with_options(
+    archive_path: &Path,
+    dest_dir: &Path,
+    strip_prefix: Option<&str>,
+    skip_existing: bool,
+) -> Result<Vec<PathBuf>> {
     fs::create_dir_all(dest_dir)?;
     let file = File::open(archive_path)?;
     let mut archive = ZipArchive::new(file)?;
+    if archive.len() > MAX_ARCHIVE_ENTRIES {
+        return Err(LauncherError::Security(format!(
+            "Archive contains too many entries ({} > {MAX_ARCHIVE_ENTRIES})",
+            archive.len()
+        )));
+    }
+
     let mut extracted = Vec::new();
     let mut total_bytes: u64 = 0;
 
     for i in 0..archive.len() {
         let entry = archive.by_index(i)?;
+
+        // Reject Unix symlinks inside ZIP archives to prevent symlink-escape attacks.
+        let is_symlink = entry.is_symlink()
+            || entry
+                .unix_mode()
+                .map(|m| (m & 0o170000) == 0o120000)
+                .unwrap_or(false);
+        if is_symlink {
+            return Err(LauncherError::Security(format!(
+                "Blocked symlink entry in archive: {}",
+                entry.name()
+            )));
+        }
+
         let raw_name = entry.name().replace('\\', "/");
 
         let rel_path_str = match strip_prefix {
@@ -196,12 +260,13 @@ pub fn safe_extract_zip(archive_path: &Path, dest_dir: &Path, strip_prefix: Opti
             continue;
         }
 
-        // Strict path check: reject absolute paths, drive letters, and parent traversal.
         let rel_path = Path::new(rel_path_str);
         if rel_path.is_absolute()
             || rel_path_str.starts_with('/')
             || rel_path_str.contains('\0')
-            || rel_path.components().any(|c| matches!(c, Component::ParentDir | Component::Prefix(_)))
+            || rel_path
+                .components()
+                .any(|c| matches!(c, Component::ParentDir | Component::Prefix(_)))
         {
             return Err(LauncherError::Security(format!(
                 "Blocked unsafe archive entry: {raw_name}"
@@ -216,6 +281,10 @@ pub fn safe_extract_zip(archive_path: &Path, dest_dir: &Path, strip_prefix: Opti
             continue;
         }
 
+        if skip_existing && target.exists() {
+            continue;
+        }
+
         if entry.size() > MAX_ARCHIVE_ENTRY_BYTES {
             return Err(LauncherError::Security(format!(
                 "Archive entry exceeds maximum allowed size: {raw_name}"
@@ -224,6 +293,8 @@ pub fn safe_extract_zip(archive_path: &Path, dest_dir: &Path, strip_prefix: Opti
 
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
+            // Re-verify containment after creating parent directories (symlink check).
+            ensure_under_root(dest_dir, parent)?;
         }
 
         let mut out_file = File::create(&target)?;
@@ -231,11 +302,16 @@ pub fn safe_extract_zip(archive_path: &Path, dest_dir: &Path, strip_prefix: Opti
         let written = io::copy(&mut limited, &mut out_file)?;
         if written > MAX_ARCHIVE_ENTRY_BYTES {
             let _ = fs::remove_file(&target);
-            return Err(LauncherError::Security("Archive entry decompressed beyond limit".into()));
+            return Err(LauncherError::Security(
+                "Archive entry decompressed beyond limit".into(),
+            ));
         }
         total_bytes = total_bytes.saturating_add(written);
         if total_bytes > MAX_ARCHIVE_EXTRACTED_BYTES {
-            return Err(LauncherError::Security("Archive total extracted size exceeded safety limit".into()));
+            let _ = fs::remove_file(&target);
+            return Err(LauncherError::Security(
+                "Archive total extracted size exceeded safety limit".into(),
+            ));
         }
         extracted.push(target);
     }
@@ -295,7 +371,12 @@ pub fn verify_file_hash(path: &Path, expected_hex: &str) -> Result<()> {
         40 => compute_sha1(path)?,
         64 => compute_sha256(path)?,
         128 => compute_sha512(path)?,
-        _ => return Err(LauncherError::Validation(format!("Unsupported hash length: {}", expected.len()))),
+        _ => {
+            return Err(LauncherError::Validation(format!(
+                "Unsupported hash length: {}",
+                expected.len()
+            )))
+        }
     };
     if actual != expected {
         return Err(LauncherError::HashMismatch { expected, actual });
@@ -366,6 +447,13 @@ mod tests {
     }
 
     #[test]
+    fn enforces_https_only_urls() {
+        assert!(ensure_https_url("https://example.com/app.exe").is_ok());
+        assert!(ensure_https_url("http://example.com/app.exe").is_err());
+        assert!(ensure_https_url("file:///etc/passwd").is_err());
+    }
+
+    #[test]
     fn zip_slip_entry_is_blocked() {
         let dir = tempdir().unwrap();
         let zip_path = dir.path().join("bad.zip");
@@ -383,6 +471,48 @@ mod tests {
     }
 
     #[test]
+    fn zip_symlink_entry_is_blocked() {
+        let dir = tempdir().unwrap();
+        let zip_path = dir.path().join("symlink.zip");
+        let file = File::create(&zip_path).unwrap();
+        let mut writer = zip::ZipWriter::new(file);
+        writer
+            .add_symlink("evil_link", "/etc/passwd", SimpleFileOptions::default())
+            .unwrap();
+        writer.finish().unwrap();
+
+        let extract_dir = dir.path().join("out");
+        let res = safe_extract_zip(&zip_path, &extract_dir, None);
+        assert!(matches!(res, Err(LauncherError::Security(_))));
+    }
+
+    #[test]
+    fn safe_zip_preserves_existing_when_skip_existing_true() {
+        let dir = tempdir().unwrap();
+        let zip_path = dir.path().join("good.zip");
+        let file = File::create(&zip_path).unwrap();
+        let mut writer = zip::ZipWriter::new(file);
+        writer
+            .start_file("overrides/config/test.json", SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(br#"{"from":"zip"}"#).unwrap();
+        writer.finish().unwrap();
+
+        let extract_dir = dir.path().join("out");
+        fs::create_dir_all(extract_dir.join("config")).unwrap();
+        fs::write(extract_dir.join("config/test.json"), r#"{"from":"user"}"#).unwrap();
+
+        let files =
+            safe_extract_zip_with_options(&zip_path, &extract_dir, Some("overrides/"), true)
+                .unwrap();
+        assert_eq!(files.len(), 0);
+        assert_eq!(
+            fs::read_to_string(extract_dir.join("config/test.json")).unwrap(),
+            r#"{"from":"user"}"#
+        );
+    }
+
+    #[test]
     fn safe_zip_extracts_cleanly() {
         let dir = tempdir().unwrap();
         let zip_path = dir.path().join("good.zip");
@@ -397,6 +527,23 @@ mod tests {
         let extract_dir = dir.path().join("out");
         let files = safe_extract_zip(&zip_path, &extract_dir, Some("overrides/")).unwrap();
         assert_eq!(files.len(), 1);
-        assert_eq!(fs::read_to_string(extract_dir.join("config/test.json")).unwrap(), r#"{"ok":true}"#);
+        assert_eq!(
+            fs::read_to_string(extract_dir.join("config/test.json")).unwrap(),
+            r#"{"ok":true}"#
+        );
+    }
+
+    #[test]
+    fn hash_verification_detects_tampering() {
+        let dir = tempdir().unwrap();
+        let p = dir.path().join("sample.bin");
+        fs::write(&p, b"jabaz").unwrap();
+        let sha256 = compute_sha256(&p).unwrap();
+        assert!(verify_file_hash(&p, &sha256).is_ok());
+        let bad = "0".repeat(64);
+        assert!(matches!(
+            verify_file_hash(&p, &bad),
+            Err(LauncherError::HashMismatch { .. })
+        ));
     }
 }

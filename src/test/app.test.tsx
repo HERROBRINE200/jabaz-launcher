@@ -13,9 +13,9 @@ describe('JABAZ Launcher UI & Formatters', () => {
     expect(formatCompactNumber(4200)).toBe('4.2K');
   });
 
-  it('renders JABAZ Launcher shell, all 17 navigation routes, and honest empty states', () => {
+  it('renders JABAZ Launcher shell, all 17 navigation routes, and honest empty states', async () => {
     render(<App />);
-    expect(screen.getAllByText(/JABAZ Launcher/i).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/JABAZ Launcher/i)).length).toBeGreaterThan(0);
     const nav = within(screen.getByRole('navigation', { name: 'Primary Navigation' }));
     for (const label of [
       'Home',
@@ -38,6 +38,6 @@ describe('JABAZ Launcher UI & Formatters', () => {
     ]) {
       expect(nav.getByRole('link', { name: label })).toBeInTheDocument();
     }
-    expect(screen.getByRole('button', { name: /PLAY/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /PLAY/i })).toBeInTheDocument();
   });
 });

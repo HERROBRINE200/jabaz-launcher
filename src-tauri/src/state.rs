@@ -72,10 +72,14 @@ impl AppState {
             .connect_timeout(Duration::from_secs(15))
             .timeout(Duration::from_secs(120))
             .build()
-            .map_err(|e| crate::error::LauncherError::Internal(format!("HTTP client init failed: {e}")))?;
+            .map_err(|e| {
+                crate::error::LauncherError::Internal(format!("HTTP client init failed: {e}"))
+            })?;
 
         let settings = SettingsManager::new(db.clone(), paths.clone());
-        let initial_settings = settings.load().unwrap_or_else(|_| crate::modules::settings_manager::LauncherSettings::defaults(&paths));
+        let initial_settings = settings.load().unwrap_or_else(|_| {
+            crate::modules::settings_manager::LauncherSettings::defaults(&paths)
+        });
 
         let downloader = DownloadEngine::new(
             client.clone(),
@@ -118,14 +122,19 @@ impl AppState {
         );
         let modpacks = ModpackManager::new(db.clone(), profiles.clone(), downloader.clone());
         let resourcepacks = ResourcePackManager::new(db.clone(), profiles.clone());
-        let shaders = ShaderManager::new(db.clone(), profiles.clone(), mods.clone(), downloader.clone());
+        let shaders = ShaderManager::new(
+            db.clone(),
+            profiles.clone(),
+            mods.clone(),
+            downloader.clone(),
+        );
         let performance = PerformanceEngine::new();
         let pvp_client = PvpClientManager::new(db.clone(), profiles.clone());
         let cosmetics = CosmeticManager::new(db.clone(), paths.clone());
         let servers = ServerManager::new(db.clone());
         let media = MediaManager::new(profiles.clone(), paths.clone());
         let crashes = CrashAnalyzer::new(db.clone(), profiles.clone());
-        let updater = UpdateManager::new(client);
+        let updater = UpdateManager::new(client, paths.updates.clone(), secure_storage.clone());
 
         Ok(Self {
             paths,

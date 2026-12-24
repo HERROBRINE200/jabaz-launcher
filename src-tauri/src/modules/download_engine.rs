@@ -91,6 +91,19 @@ pub struct DownloadEngine {
     tokens: Arc<Mutex<HashMap<String, CancellationToken>>>,
 }
 
+struct ProgressUpdate<'a> {
+    id: &'a str,
+    status: DownloadStatus,
+    downloaded: u64,
+    total: Option<u64>,
+    speed_bps: u64,
+    attempts: u32,
+    app: Option<&'a AppHandle>,
+    label: &'a str,
+}
+
+pub type BatchProgressCallback = Arc<dyn Fn(usize, usize, &str) + Send + Sync>;
+
 impl DownloadEngine {
     pub fn new(client: Client, db: Database, max_concurrent: usize) -> Self {
         Self {
@@ -234,48 +247,40 @@ impl DownloadEngine {
         })
     }
 
-    fn update_progress(
-        &self,
-        id: &str,
-        status: DownloadStatus,
-        downloaded: u64,
-        total: Option<u64>,
-        speed_bps: u64,
-        attempts: u32,
-        app: Option<&AppHandle>,
-        label: &str,
-    ) {
+    fn update_progress(&self, u: ProgressUpdate<'_>) {
         let now = Utc::now().to_rfc3339();
         let _ = self.db.with_conn(|conn| {
             conn.execute(
                 "UPDATE downloads SET status = ?1, bytes_downloaded = ?2, total_bytes = ?3,
                  speed_bps = ?4, attempts = ?5, updated_at = ?6 WHERE id = ?7",
                 params![
-                    status.as_str(),
-                    downloaded as i64,
-                    total.map(|v| v as i64),
-                    speed_bps as i64,
-                    attempts as i64,
+                    u.status.as_str(),
+                    u.downloaded as i64,
+                    u.total.map(|v| v as i64),
+                    u.speed_bps as i64,
+                    u.attempts as i64,
                     now,
-                    id,
+                    u.id,
                 ],
             )?;
             Ok(())
         });
-        if let Some(app_handle) = app {
-            let eta_seconds = match total {
-                Some(t) if t > downloaded && speed_bps > 0 => Some((t - downloaded) / speed_bps),
+        if let Some(app_handle) = u.app {
+            let eta_seconds = match u.total {
+                Some(t) if t > u.downloaded && u.speed_bps > 0 => {
+                    Some((t - u.downloaded) / u.speed_bps)
+                }
                 _ => None,
             };
             let _ = app_handle.emit(
                 "download:progress",
                 serde_json::json!({
-                    "id": id,
-                    "label": label,
-                    "status": status.as_str(),
-                    "bytes_downloaded": downloaded,
-                    "total_bytes": total,
-                    "speed_bps": speed_bps,
+                    "id": u.id,
+                    "label": u.label,
+                    "status": u.status.as_str(),
+                    "bytes_downloaded": u.downloaded,
+                    "total_bytes": u.total,
+                    "speed_bps": u.speed_bps,
                     "eta_seconds": eta_seconds,
                 }),
             );
@@ -290,15 +295,8 @@ impl DownloadEngine {
         existing_task_id: Option<String>,
         app: Option<&AppHandle>,
     ) -> Result<PathBuf> {
-        // Validate URL scheme strictly.
-        let parsed = url::Url::parse(&req.url)
-            .map_err(|e| LauncherError::Validation(format!("Invalid download URL: {e}")))?;
-        if parsed.scheme() != "https" && parsed.scheme() != "http" {
-            return Err(LauncherError::Security(format!(
-                "Disallowed download scheme: {}",
-                parsed.scheme()
-            )));
-        }
+        // Validate URL scheme strictly (HTTPS only to prevent MITM tampering).
+        crate::modules::launcher_core::ensure_https_url(&req.url)?;
 
         // Fast path: skip if destination exists and hash matches.
         if req.dest_path.exists() {
@@ -319,9 +317,7 @@ impl DownloadEngine {
             tokens.insert(task_id.clone(), token.clone());
         }
 
-        let result = self
-            .download_with_retry(&task_id, &req, &token, app)
-            .await;
+        let result = self.download_with_retry(&task_id, &req, &token, app).await;
 
         if let Ok(mut tokens) = self.tokens.lock() {
             tokens.remove(&task_id);
@@ -456,7 +452,10 @@ impl DownloadEngine {
         };
 
         let mut file = if resuming {
-            OpenOptions::new().create(true).append(true).open(part_path)?
+            OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(part_path)?
         } else {
             OpenOptions::new()
                 .create(true)
@@ -470,16 +469,16 @@ impl DownloadEngine {
         let mut bytes_since_tick: u64 = 0;
         let mut stream = response.bytes_stream();
 
-        self.update_progress(
-            task_id,
-            DownloadStatus::Downloading,
+        self.update_progress(ProgressUpdate {
+            id: task_id,
+            status: DownloadStatus::Downloading,
             downloaded,
-            total_bytes,
-            0,
-            attempt,
+            total: total_bytes,
+            speed_bps: 0,
+            attempts: attempt,
             app,
-            &req.label,
-        );
+            label: &req.label,
+        });
 
         loop {
             tokio::select! {
@@ -496,16 +495,16 @@ impl DownloadEngine {
                             let elapsed = last_tick.elapsed();
                             if elapsed >= Duration::from_millis(250) {
                                 let speed = (bytes_since_tick as f64 / elapsed.as_secs_f64()) as u64;
-                                self.update_progress(
-                                    task_id,
-                                    DownloadStatus::Downloading,
+                                self.update_progress(ProgressUpdate {
+                                    id: task_id,
+                                    status: DownloadStatus::Downloading,
                                     downloaded,
-                                    total_bytes,
-                                    speed,
-                                    attempt,
+                                    total: total_bytes,
+                                    speed_bps: speed,
+                                    attempts: attempt,
                                     app,
-                                    &req.label,
-                                );
+                                    label: &req.label,
+                                });
                                 last_tick = Instant::now();
                                 bytes_since_tick = 0;
                             }
@@ -519,18 +518,29 @@ impl DownloadEngine {
         file.flush()?;
         drop(file);
 
+        // Verify downloaded byte length matches server Content-Length / Content-Range when known.
+        if let Some(expected_len) = total_bytes {
+            if downloaded != expected_len {
+                let _ = fs::remove_file(part_path);
+                return Err(LauncherError::Network(format!(
+                    "Incomplete download for {}: expected {expected_len} bytes, received {downloaded} bytes",
+                    req.label
+                )));
+            }
+        }
+
         // Verify integrity when hash is provided.
         if let Some(ref expected) = req.expected_hash {
-            self.update_progress(
-                task_id,
-                DownloadStatus::Verifying,
+            self.update_progress(ProgressUpdate {
+                id: task_id,
+                status: DownloadStatus::Verifying,
                 downloaded,
-                total_bytes,
-                0,
-                attempt,
+                total: total_bytes,
+                speed_bps: 0,
+                attempts: attempt,
                 app,
-                &req.label,
-            );
+                label: &req.label,
+            });
             verify_file_hash(part_path, expected)?;
         }
 
@@ -539,16 +549,16 @@ impl DownloadEngine {
         }
         fs::rename(part_path, &req.dest_path)?;
 
-        self.update_progress(
-            task_id,
-            DownloadStatus::Completed,
+        self.update_progress(ProgressUpdate {
+            id: task_id,
+            status: DownloadStatus::Completed,
             downloaded,
-            Some(downloaded),
-            0,
-            attempt,
+            total: Some(downloaded),
+            speed_bps: 0,
+            attempts: attempt,
             app,
-            &req.label,
-        );
+            label: &req.label,
+        });
 
         Ok(req.dest_path.clone())
     }
@@ -558,9 +568,12 @@ impl DownloadEngine {
         &self,
         items: Vec<DownloadRequest>,
         app: Option<AppHandle>,
-        on_item_done: Option<Arc<dyn Fn(usize, usize, &str) + Send + Sync>>,
+        on_item_done: Option<BatchProgressCallback>,
     ) -> Result<Vec<PathBuf>> {
-        let concurrency = *self.max_concurrent.lock().unwrap_or_else(|e| e.into_inner());
+        let concurrency = *self
+            .max_concurrent
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let sem = Arc::new(Semaphore::new(concurrency));
         let total = items.len();
         let completed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -611,6 +624,37 @@ impl DownloadEngine {
             dest_path: PathBuf::from(task.dest_path),
             expected_hash: task.expected_hash,
         };
-        self.download_file(req, Some(task_id.to_string()), app).await
+        self.download_file(req, Some(task_id.to_string()), app)
+            .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[tokio::test]
+    async fn rejects_insecure_http_downloads_and_persists_cancel() {
+        let dir = tempdir().unwrap();
+        let db = Database::in_memory().unwrap();
+        let engine = DownloadEngine::new(Client::new(), db, 4);
+        let req = DownloadRequest {
+            label: "Insecure Test".into(),
+            url: "http://example.com/file.jar".into(),
+            dest_path: dir.path().join("file.jar"),
+            expected_hash: None,
+        };
+        assert!(matches!(
+            engine.download_file(req.clone(), None, None).await,
+            Err(LauncherError::Security(_))
+        ));
+
+        let task = engine.register_task(&req).unwrap();
+        assert_eq!(task.status, DownloadStatus::Queued);
+        engine.cancel(&task.id).unwrap();
+        let updated = engine.list_downloads().unwrap();
+        assert_eq!(updated[0].status, DownloadStatus::Cancelled);
+        assert_eq!(engine.clear_completed().unwrap(), 1);
     }
 }

@@ -25,9 +25,9 @@ pub struct HudModuleConfig {
     pub id: String,
     pub label: String,
     pub enabled: bool,
-    pub x: f32,      // Percentage 0..100
-    pub y: f32,      // Percentage 0..100
-    pub scale: f32,  // 0.5..2.0
+    pub x: f32,     // Percentage 0..100
+    pub y: f32,     // Percentage 0..100
+    pub scale: f32, // 0.5..2.0
     pub opacity: f32,
 }
 
@@ -128,10 +128,22 @@ impl Default for PvpClientConfig {
                 inventory_blur: true,
             },
             keybinds: vec![
-                KeybindEntry { action: "Open HUD Editor".into(), key: "RSHIFT".into() },
-                KeybindEntry { action: "Toggle Sprint Display".into(), key: "I".into() },
-                KeybindEntry { action: "Toggle Stopwatch".into(), key: "F9".into() },
-                KeybindEntry { action: "Toggle Zoom".into(), key: "C".into() },
+                KeybindEntry {
+                    action: "Open HUD Editor".into(),
+                    key: "RSHIFT".into(),
+                },
+                KeybindEntry {
+                    action: "Toggle Sprint Display".into(),
+                    key: "I".into(),
+                },
+                KeybindEntry {
+                    action: "Toggle Stopwatch".into(),
+                    key: "F9".into(),
+                },
+                KeybindEntry {
+                    action: "Toggle Zoom".into(),
+                    key: "C".into(),
+                },
             ],
         }
     }
@@ -182,7 +194,12 @@ impl PvpClientManager {
         })?;
 
         if existing.is_empty() {
-            let default = self.save_preset(None, "Default Competitive", &PvpClientConfig::default(), true)?;
+            let default = self.save_preset(
+                None,
+                "Default Competitive",
+                &PvpClientConfig::default(),
+                true,
+            )?;
             return Ok(vec![default]);
         }
         Ok(existing)
@@ -211,7 +228,13 @@ impl PvpClientManager {
                     is_active = excluded.is_active,
                     config_json = excluded.config_json,
                     updated_at = excluded.updated_at",
-                params![rec_id, name.trim(), if set_active { 1 } else { 0 }, json, now],
+                params![
+                    rec_id,
+                    name.trim(),
+                    if set_active { 1 } else { 0 },
+                    json,
+                    now
+                ],
             )?;
             tx.commit()?;
             Ok(())
@@ -233,7 +256,11 @@ impl PvpClientManager {
     }
 
     /// Writes `config/jabaz-client.json` into the target Fabric profile's isolated game directory.
-    pub fn sync_config_to_profile(&self, profile_id: &str, config: &PvpClientConfig) -> Result<PathBuf> {
+    pub fn sync_config_to_profile(
+        &self,
+        profile_id: &str,
+        config: &PvpClientConfig,
+    ) -> Result<PathBuf> {
         let profile = self.profiles.get_profile(profile_id)?;
         let cfg_dir = PathBuf::from(&profile.game_dir).join("config");
         fs::create_dir_all(&cfg_dir)?;

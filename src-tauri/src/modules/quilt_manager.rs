@@ -27,7 +27,10 @@ impl QuiltManager {
     }
 
     pub async fn list_loader_versions(&self, mc_version: &str) -> Result<Vec<LoaderVersionEntry>> {
-        let url = format!("{QUILT_META_BASE}/versions/loader/{}", urlencoding::encode(mc_version));
+        let url = format!(
+            "{QUILT_META_BASE}/versions/loader/{}",
+            urlencoding::encode(mc_version)
+        );
         let resp = self.client.get(&url).send().await?;
         if !resp.status().is_success() {
             return Err(LauncherError::Api {
@@ -39,7 +42,8 @@ impl QuiltManager {
         Ok(items
             .into_iter()
             .map(|i| {
-                let stable = !i.loader.version.contains("beta") && !i.loader.version.contains("alpha");
+                let stable =
+                    !i.loader.version.contains("beta") && !i.loader.version.contains("alpha");
                 LoaderVersionEntry {
                     version: i.loader.version,
                     stable,
@@ -63,7 +67,9 @@ impl QuiltManager {
         if !resp.status().is_success() {
             return Err(LauncherError::Api {
                 status: resp.status().as_u16(),
-                message: format!("Failed to fetch Quilt profile JSON for {mc_version} / {loader_version}"),
+                message: format!(
+                    "Failed to fetch Quilt profile JSON for {mc_version} / {loader_version}"
+                ),
             });
         }
         let meta: VersionMetadata = resp.json().await?;

@@ -124,7 +124,10 @@ impl JavaManager {
 
         #[cfg(target_os = "macos")]
         {
-            self.collect_javas_in_root(Path::new("/Library/Java/JavaVirtualMachines"), &mut candidates);
+            self.collect_javas_in_root(
+                Path::new("/Library/Java/JavaVirtualMachines"),
+                &mut candidates,
+            );
         }
 
         let mut seen_canonical = HashSet::new();
@@ -136,7 +139,8 @@ impl JavaManager {
             }
             if let Ok(mut rt) = probe_java_executable(&cand) {
                 rt.is_managed = canon.starts_with(
-                    fs::canonicalize(&self.runtimes_dir).unwrap_or_else(|_| self.runtimes_dir.clone()),
+                    fs::canonicalize(&self.runtimes_dir)
+                        .unwrap_or_else(|_| self.runtimes_dir.clone()),
                 );
                 results.push(rt);
             }
@@ -183,8 +187,16 @@ impl JavaManager {
             .split(|c: char| !c.is_ascii_digit())
             .filter_map(|s| s.parse().ok())
             .collect();
-        match (parts.first().copied(), parts.get(1).copied(), parts.get(2).copied()) {
-            (Some(1), Some(minor), patch) if minor >= 21 || (minor == 20 && patch.unwrap_or(0) >= 5) => 21,
+        match (
+            parts.first().copied(),
+            parts.get(1).copied(),
+            parts.get(2).copied(),
+        ) {
+            (Some(1), Some(minor), patch)
+                if minor >= 21 || (minor == 20 && patch.unwrap_or(0) >= 5) =>
+            {
+                21
+            }
             (Some(1), Some(minor), _) if minor >= 18 => 17,
             (Some(1), Some(17), _) => 16,
             (Some(maj), _, _) if maj >= 26 => 25,
@@ -192,12 +204,20 @@ impl JavaManager {
         }
     }
 
-    pub fn check_compatibility(&self, mc_version: &str, metadata_java_major: Option<u32>) -> JavaCompatibility {
+    pub fn check_compatibility(
+        &self,
+        mc_version: &str,
+        metadata_java_major: Option<u32>,
+    ) -> JavaCompatibility {
         let required = Self::required_java_major(mc_version, metadata_java_major);
         let all = self.detect_runtimes();
         let compatible: Vec<JavaRuntime> = all
             .into_iter()
-            .filter(|rt| rt.is_64bit && rt.major >= required && (required > 8 || rt.major == 8 || rt.major <= 21))
+            .filter(|rt| {
+                rt.is_64bit
+                    && rt.major >= required
+                    && (required > 8 || rt.major == 8 || rt.major <= 21)
+            })
             .collect();
         let recommended = compatible
             .iter()
@@ -220,7 +240,9 @@ impl JavaManager {
     pub fn validate_executable(path: &str) -> Result<JavaRuntime> {
         let p = Path::new(path);
         if !p.exists() {
-            return Err(LauncherError::Java(format!("Java executable does not exist: {path}")));
+            return Err(LauncherError::Java(format!(
+                "Java executable does not exist: {path}"
+            )));
         }
         probe_java_executable(p)
     }
@@ -252,10 +274,9 @@ impl JavaManager {
             )));
         }
         let assets: Vec<AdoptiumAsset> = resp.json().await?;
-        let asset = assets
-            .into_iter()
-            .next()
-            .ok_or_else(|| LauncherError::Java(format!("No Temurin Java {major} JRE found for {os}/{arch}")))?;
+        let asset = assets.into_iter().next().ok_or_else(|| {
+            LauncherError::Java(format!("No Temurin Java {major} JRE found for {os}/{arch}"))
+        })?;
 
         let target_dir = self.runtimes_dir.join(format!("temurin-{major}"));
         fs::create_dir_all(&target_dir)?;
@@ -291,22 +312,25 @@ impl JavaManager {
                     .arg(&target_dir)
                     .status()?;
                 if !status.success() {
-                    return Err(LauncherError::Java("Failed to extract Temurin runtime archive".into()));
+                    return Err(LauncherError::Java(
+                        "Failed to extract Temurin runtime archive".into(),
+                    ));
                 }
             }
             #[cfg(not(unix))]
             {
-                return Err(LauncherError::Java("Unsupported runtime archive format".into()));
+                return Err(LauncherError::Java(
+                    "Unsupported runtime archive format".into(),
+                ));
             }
         }
         let _ = fs::remove_file(&archive_path);
 
         let mut found = HashSet::new();
         self.collect_javas_in_root(&target_dir, &mut found);
-        let exe = found
-            .into_iter()
-            .next()
-            .ok_or_else(|| LauncherError::Java("Extracted runtime did not contain a java executable".into()))?;
+        let exe = found.into_iter().next().ok_or_else(|| {
+            LauncherError::Java("Extracted runtime did not contain a java executable".into())
+        })?;
         let mut rt = probe_java_executable(&exe)?;
         rt.is_managed = true;
         Ok(rt)

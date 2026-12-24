@@ -124,19 +124,32 @@ impl ProfileManager {
     pub fn create_profile(&self, input: CreateProfileInput) -> Result<Profile> {
         let name = input.name.trim();
         if name.is_empty() {
-            return Err(LauncherError::Validation("Profile name cannot be empty".into()));
+            return Err(LauncherError::Validation(
+                "Profile name cannot be empty".into(),
+            ));
         }
         let id = Uuid::new_v4().to_string();
         let game_dir = self.paths.instance_dir(&id)?;
         fs::create_dir_all(&game_dir)?;
-        for sub in ["mods", "config", "resourcepacks", "shaderpacks", "screenshots", "replay_recordings"] {
+        for sub in [
+            "mods",
+            "config",
+            "resourcepacks",
+            "shaderpacks",
+            "screenshots",
+            "replay_recordings",
+        ] {
             let _ = fs::create_dir_all(game_dir.join(sub));
         }
 
         let is_first = self.list_profiles()?.is_empty();
         let now = Utc::now().to_rfc3339();
         let ram_min = input.ram_min_mb.unwrap_or(2048).clamp(512, 32768);
-        let ram_max = input.ram_max_mb.unwrap_or(4096).max(ram_min).clamp(512, 65536);
+        let ram_max = input
+            .ram_max_mb
+            .unwrap_or(4096)
+            .max(ram_min)
+            .clamp(512, 65536);
 
         let profile = Profile {
             id: id.clone(),
@@ -154,7 +167,9 @@ impl ProfileManager {
             jvm_args: input.jvm_args.unwrap_or_default(),
             game_dir: game_dir.to_string_lossy().to_string(),
             is_default: is_first,
-            performance_preset: input.performance_preset.unwrap_or_else(|| "balanced".into()),
+            performance_preset: input
+                .performance_preset
+                .unwrap_or_else(|| "balanced".into()),
             notes: input.notes.unwrap_or_default(),
             last_played_at: None,
             play_time_seconds: 0,
@@ -203,7 +218,9 @@ impl ProfileManager {
         if let Some(name) = patch.name {
             let t = name.trim();
             if t.is_empty() {
-                return Err(LauncherError::Validation("Profile name cannot be empty".into()));
+                return Err(LauncherError::Validation(
+                    "Profile name cannot be empty".into(),
+                ));
             }
             prof.name = t.to_string();
         }
@@ -283,7 +300,10 @@ impl ProfileManager {
         self.db.with_conn_mut(|conn| {
             let tx = conn.transaction()?;
             tx.execute("UPDATE profiles SET is_default = 0", [])?;
-            tx.execute("UPDATE profiles SET is_default = 1 WHERE id = ?1", params![id])?;
+            tx.execute(
+                "UPDATE profiles SET is_default = 1 WHERE id = ?1",
+                params![id],
+            )?;
             tx.commit()?;
             Ok(())
         })
@@ -329,7 +349,10 @@ impl ProfileManager {
         if game_dir.exists() {
             let safe_id = sanitize_identifier(id)?;
             let stamp = Utc::now().format("%Y%m%d_%H%M%S");
-            let backup_zip = self.paths.backups.join(format!("profile_{safe_id}_{stamp}.zip"));
+            let backup_zip = self
+                .paths
+                .backups
+                .join(format!("profile_{safe_id}_{stamp}.zip"));
             let _ = zip_profile_config(&game_dir, &backup_zip);
             if backup_zip.exists() {
                 backup_path_str = Some(backup_zip.to_string_lossy().to_string());
@@ -341,7 +364,10 @@ impl ProfileManager {
             Ok(())
         })?;
 
-        if delete_files && game_dir.exists() && ensure_under_root(&self.paths.instances, &game_dir).is_ok() {
+        if delete_files
+            && game_dir.exists()
+            && ensure_under_root(&self.paths.instances, &game_dir).is_ok()
+        {
             let _ = fs::remove_dir_all(&game_dir);
         }
 
@@ -441,7 +467,11 @@ fn zip_profile_config(game_dir: &Path, dest_zip: &Path) -> Result<()> {
     let mut writer = zip::ZipWriter::new(file);
     let opts = SimpleFileOptions::default();
     let mut buf = Vec::new();
-    for entry in WalkDir::new(game_dir).max_depth(4).into_iter().filter_map(|e| e.ok()) {
+    for entry in WalkDir::new(game_dir)
+        .max_depth(4)
+        .into_iter()
+        .filter_map(|e| e.ok())
+    {
         if !entry.file_type().is_file() {
             continue;
         }
@@ -453,7 +483,11 @@ fn zip_profile_config(game_dir: &Path, dest_zip: &Path) -> Result<()> {
         if rel_str.starts_with("saves/") || rel_str.starts_with("logs/") {
             continue;
         }
-        if entry.metadata().map(|m| m.len() > 25 * 1024 * 1024).unwrap_or(true) {
+        if entry
+            .metadata()
+            .map(|m| m.len() > 25 * 1024 * 1024)
+            .unwrap_or(true)
+        {
             continue;
         }
         writer.start_file(&rel_str, opts)?;

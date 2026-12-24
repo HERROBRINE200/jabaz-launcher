@@ -9,11 +9,14 @@ use tracing_subscriber::EnvFilter;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::from_default_env().add_directive("jabaz_launcher=info".parse().unwrap()))
+        .with_env_filter(
+            EnvFilter::from_default_env().add_directive("jabaz_launcher=info".parse().unwrap()),
+        )
         .without_time()
         .init();
 
-    let app_state = AppState::initialize().expect("Failed to initialize JABAZ Launcher backend state");
+    let app_state =
+        AppState::initialize().expect("Failed to initialize JABAZ Launcher backend state");
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -127,7 +130,10 @@ pub fn run() {
             commands::reset_settings,
             commands::clear_launcher_cache,
             commands::backup_launcher_database,
+            commands::get_update_public_key_status,
+            commands::set_update_public_key,
             commands::check_for_updates,
+            commands::download_and_stage_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running JABAZ Launcher");

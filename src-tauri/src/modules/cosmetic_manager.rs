@@ -104,18 +104,27 @@ impl CosmeticManager {
         })
     }
 
-    pub fn import_custom_cape(&self, name: &str, source_png: &Path, account_uuid: Option<String>) -> Result<CosmeticItem> {
+    pub fn import_custom_cape(
+        &self,
+        name: &str,
+        source_png: &Path,
+        account_uuid: Option<String>,
+    ) -> Result<CosmeticItem> {
         let ext = source_png
             .extension()
             .and_then(|s| s.to_str())
             .unwrap_or_default()
             .to_ascii_lowercase();
         if ext != "png" && ext != "webp" {
-            return Err(LauncherError::Validation("Cape texture must be a PNG or WebP image file.".into()));
+            return Err(LauncherError::Validation(
+                "Cape texture must be a PNG or WebP image file.".into(),
+            ));
         }
         let meta = fs::metadata(source_png)?;
         if meta.len() > 5 * 1024 * 1024 {
-            return Err(LauncherError::Validation("Cape image must be smaller than 5 MB.".into()));
+            return Err(LauncherError::Validation(
+                "Cape image must be smaller than 5 MB.".into(),
+            ));
         }
 
         let safe_name = sanitize_filename(
@@ -125,7 +134,10 @@ impl CosmeticManager {
                 .unwrap_or("custom_cape.png"),
         )?;
         let id = Uuid::new_v4().to_string();
-        let dest = self.paths.cosmetics.join(format!("{}_{safe_name}", &id[..8]));
+        let dest = self
+            .paths
+            .cosmetics
+            .join(format!("{}_{safe_name}", &id[..8]));
         fs::create_dir_all(&self.paths.cosmetics)?;
         fs::copy(source_png, &dest)?;
 
@@ -167,8 +179,14 @@ impl CosmeticManager {
         })?;
         self.db.with_conn_mut(|conn| {
             let tx = conn.transaction()?;
-            tx.execute("UPDATE cosmetics SET equipped = 0 WHERE category = ?1", params![category])?;
-            tx.execute("UPDATE cosmetics SET equipped = 1 WHERE id = ?1", params![cosmetic_id])?;
+            tx.execute(
+                "UPDATE cosmetics SET equipped = 0 WHERE category = ?1",
+                params![category],
+            )?;
+            tx.execute(
+                "UPDATE cosmetics SET equipped = 1 WHERE id = ?1",
+                params![cosmetic_id],
+            )?;
             tx.commit()?;
             Ok(())
         })

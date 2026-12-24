@@ -30,6 +30,8 @@ import type {
   SettingChange,
   ShaderDependencyStatus,
   ShaderPackItem,
+  SignedUpdateManifest,
+  StagedUpdate,
   StorageSummary,
   SystemResources,
   UpdateCheckResult,
@@ -240,5 +242,10 @@ export const api = {
   resetSettings: () => call<LauncherSettings>('reset_settings'),
   clearLauncherCache: () => call<number>('clear_launcher_cache'),
   backupLauncherDatabase: () => call<string>('backup_launcher_database'),
+  getUpdatePublicKeyStatus: () => call<boolean>('get_update_public_key_status'),
+  setUpdatePublicKey: (pubKeyHex: string) =>
+    call<void>('set_update_public_key', { pubKeyHex }),
   checkForUpdates: () => call<UpdateCheckResult>('check_for_updates'),
+  downloadAndStageUpdate: (manifest: SignedUpdateManifest) =>
+    call<StagedUpdate>('download_and_stage_update', { manifest }),
 };

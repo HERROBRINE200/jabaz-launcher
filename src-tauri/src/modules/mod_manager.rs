@@ -124,7 +124,8 @@ impl ModManager {
         if trimmed.is_empty() {
             return self.secure_storage.delete_secret("curseforge_api_key");
         }
-        self.secure_storage.set_secret("curseforge_api_key", trimmed)
+        self.secure_storage
+            .set_secret("curseforge_api_key", trimmed)
     }
 
     pub fn has_curseforge_api_key(&self) -> bool {
@@ -137,7 +138,11 @@ impl ModManager {
     }
 
     pub async fn search_mods(&self, query: ModSearchQuery) -> Result<Vec<ModSearchHit>> {
-        let provider = query.provider.as_deref().unwrap_or("modrinth").to_ascii_lowercase();
+        let provider = query
+            .provider
+            .as_deref()
+            .unwrap_or("modrinth")
+            .to_ascii_lowercase();
         if provider == "curseforge" {
             return self.search_curseforge(&query).await;
         }
@@ -147,13 +152,25 @@ impl ModManager {
     async fn search_modrinth(&self, query: &ModSearchQuery) -> Result<Vec<ModSearchHit>> {
         let ptype = query.project_type.as_deref().unwrap_or("mod");
         let mut facets: Vec<Vec<String>> = vec![vec![format!("project_type:{ptype}")]];
-        if let Some(gv) = query.game_version.as_deref().filter(|s| !s.trim().is_empty()) {
+        if let Some(gv) = query
+            .game_version
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+        {
             facets.push(vec![format!("versions:{gv}")]);
         }
-        if let Some(ld) = query.loader.as_deref().filter(|s| !s.trim().is_empty() && *s != "vanilla") {
+        if let Some(ld) = query
+            .loader
+            .as_deref()
+            .filter(|s| !s.trim().is_empty() && *s != "vanilla")
+        {
             facets.push(vec![format!("categories:{ld}")]);
         }
-        if let Some(cat) = query.category.as_deref().filter(|s| !s.trim().is_empty() && *s != "all") {
+        if let Some(cat) = query
+            .category
+            .as_deref()
+            .filter(|s| !s.trim().is_empty() && *s != "all")
+        {
             facets.push(vec![format!("categories:{cat}")]);
         }
 
@@ -185,10 +202,17 @@ impl ModManager {
                 description: h["description"].as_str().unwrap_or_default().to_string(),
                 author: h["author"].as_str().unwrap_or("Unknown").to_string(),
                 downloads: h["downloads"].as_u64().unwrap_or(0),
-                icon_url: h["icon_url"].as_str().filter(|s| !s.is_empty()).map(|s| s.to_string()),
+                icon_url: h["icon_url"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(|s| s.to_string()),
                 categories: h["categories"]
                     .as_array()
-                    .map(|arr| arr.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v.as_str().map(String::from))
+                            .collect()
+                    })
                     .unwrap_or_default(),
                 latest_version: h["latest_version"].as_str().map(String::from),
                 provider: "modrinth".into(),
@@ -218,7 +242,11 @@ impl ModManager {
             urlencoding::encode(&query.query),
             query.limit.unwrap_or(20).clamp(1, 50)
         );
-        if let Some(gv) = query.game_version.as_deref().filter(|s| !s.trim().is_empty()) {
+        if let Some(gv) = query
+            .game_version
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+        {
             url.push_str(&format!("&gameVersion={}", urlencoding::encode(gv)));
         }
 
@@ -231,7 +259,8 @@ impl ModManager {
         if !resp.status().is_success() {
             return Err(LauncherError::Api {
                 status: resp.status().as_u16(),
-                message: "CurseForge API request failed. Verify your API key and rate limit.".into(),
+                message: "CurseForge API request failed. Verify your API key and rate limit."
+                    .into(),
             });
         }
         let body: serde_json::Value = resp.json().await?;
@@ -253,7 +282,11 @@ impl ModManager {
                 icon_url: m["logo"]["thumbnailUrl"].as_str().map(String::from),
                 categories: m["categories"]
                     .as_array()
-                    .map(|a| a.iter().filter_map(|c| c["name"].as_str().map(String::from)).collect())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|c| c["name"].as_str().map(String::from))
+                            .collect()
+                    })
                     .unwrap_or_default(),
                 latest_version: None,
                 provider: "curseforge".into(),
@@ -329,11 +362,19 @@ impl ModManager {
                 version_number: v["version_number"].as_str().unwrap_or_default().to_string(),
                 game_versions: v["game_versions"]
                     .as_array()
-                    .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|x| x.as_str().map(String::from))
+                            .collect()
+                    })
                     .unwrap_or_default(),
                 loaders: v["loaders"]
                     .as_array()
-                    .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|x| x.as_str().map(String::from))
+                            .collect()
+                    })
                     .unwrap_or_default(),
                 date_published: v["date_published"].as_str().unwrap_or_default().to_string(),
                 downloads: v["downloads"].as_u64().unwrap_or(0),
@@ -378,7 +419,10 @@ impl ModManager {
 
             let proj_resp = self
                 .client
-                .get(format!("{MODRINTH_API_BASE}/project/{}", urlencoding::encode(&pid)))
+                .get(format!(
+                    "{MODRINTH_API_BASE}/project/{}",
+                    urlencoding::encode(&pid)
+                ))
                 .send()
                 .await?;
             if !proj_resp.status().is_success() {
@@ -387,7 +431,10 @@ impl ModManager {
             let proj_json: serde_json::Value = proj_resp.json().await?;
             let title = proj_json["title"].as_str().unwrap_or(&pid).to_string();
             let slug = proj_json["slug"].as_str().map(String::from);
-            let description = proj_json["description"].as_str().unwrap_or_default().to_string();
+            let description = proj_json["description"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
             let icon_url = proj_json["icon_url"].as_str().map(String::from);
 
             let versions = self
@@ -398,7 +445,10 @@ impl ModManager {
                 )
                 .await?;
             let chosen = match vid_opt {
-                Some(ref vid) => versions.iter().find(|v| v.id == *vid).or_else(|| versions.first()),
+                Some(ref vid) => versions
+                    .iter()
+                    .find(|v| v.id == *vid)
+                    .or_else(|| versions.first()),
                 None => versions.first(),
             }
             .ok_or_else(|| {
@@ -532,7 +582,12 @@ impl ModManager {
         self.db.with_conn(|conn| {
             conn.execute(
                 "UPDATE mods SET enabled = ?1, file_name = ?2, updated_at = ?3 WHERE id = ?4",
-                params![if enabled { 1 } else { 0 }, item.file_name, item.updated_at, item.id],
+                params![
+                    if enabled { 1 } else { 0 },
+                    item.file_name,
+                    item.updated_at,
+                    item.id
+                ],
             )?;
             Ok(())
         })?;
@@ -542,8 +597,16 @@ impl ModManager {
     pub fn remove_mod(&self, mod_id: &str) -> Result<()> {
         let item = self.get_mod(mod_id)?;
         let profile = self.profiles.get_profile(&item.profile_id)?;
-        let path = PathBuf::from(&profile.game_dir).join("mods").join(&item.file_name);
+        let mods_dir = PathBuf::from(&profile.game_dir).join("mods");
+        let path = mods_dir.join(&item.file_name);
+        crate::modules::launcher_core::ensure_under_root(&mods_dir, &path)?;
         if path.exists() {
+            let backup_dir = PathBuf::from(&profile.game_dir)
+                .join(".jabaz_backups")
+                .join("mods");
+            if fs::create_dir_all(&backup_dir).is_ok() {
+                let _ = fs::copy(&path, backup_dir.join(&item.file_name));
+            }
             fs::remove_file(path)?;
         }
         self.db.with_conn(|conn| {
@@ -564,7 +627,10 @@ impl ModManager {
 
         for m in mods.iter().filter(|m| m.enabled) {
             if let Some(slug) = &m.slug {
-                by_slug.entry(slug.clone()).or_default().push(m.name.clone());
+                by_slug
+                    .entry(slug.clone())
+                    .or_default()
+                    .push(m.name.clone());
             }
             for dep in &m.dependencies {
                 if dep.dependency_type == "required" {
@@ -573,7 +639,9 @@ impl ModManager {
                             warnings.push(ModConflictWarning {
                                 severity: "warning".into(),
                                 title: format!("Missing required dependency for {}", m.name),
-                                detail: format!("Dependency project ID '{dp}' is not installed or is disabled."),
+                                detail: format!(
+                                    "Dependency project ID '{dp}' is not installed or is disabled."
+                                ),
                                 affected_mods: vec![m.name.clone()],
                             });
                         }
@@ -624,7 +692,11 @@ impl ModManager {
                 continue;
             };
             let versions = self
-                .get_modrinth_versions(&pid, Some(&profile.minecraft_version), Some(&profile.loader))
+                .get_modrinth_versions(
+                    &pid,
+                    Some(&profile.minecraft_version),
+                    Some(&profile.loader),
+                )
                 .await?;
             let Some(latest) = versions.first() else {
                 continue;
@@ -662,7 +734,11 @@ impl ModManager {
                     params![
                         latest.id,
                         latest.version_number,
-                        if m.enabled { safe_name } else { format!("{safe_name}.disabled") },
+                        if m.enabled {
+                            safe_name
+                        } else {
+                            format!("{safe_name}.disabled")
+                        },
                         latest.file_sha1,
                         now,
                         m.id,

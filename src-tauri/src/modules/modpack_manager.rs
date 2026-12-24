@@ -1,7 +1,7 @@
 use crate::error::{LauncherError, Result};
 use crate::modules::database::Database;
 use crate::modules::download_engine::{DownloadEngine, DownloadRequest};
-use crate::modules::launcher_core::{ensure_under_root, safe_extract_zip};
+use crate::modules::launcher_core::{ensure_under_root, safe_extract_zip_with_options};
 use crate::modules::profile_manager::{CreateProfileInput, ProfileManager};
 use chrono::Utc;
 use rusqlite::params;
@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use tauri::{AppHandle, Emitter};
 use uuid::Uuid;
 use zip::write::SimpleFileOptions;
 use zip::ZipArchive;
@@ -177,18 +178,38 @@ impl ModpackManager {
         Ok(rec)
     }
 
-    /// Imports a Modrinth `.mrpack` archive safely:
-    /// validates paths, never executes commands, verifies SHA-1/SHA-512 hashes.
+    /// Imports a Modrinth `.mrpack` archive strictly:
+    /// - validates paths, symlinks, and zip-bomb limits
+    /// - propagates every extraction error (never silently ignores overrides/client-overrides)
+    /// - skips overwriting existing user files safely
+    /// - validates SHA-1/SHA-512 hashes on downloaded files
+    /// - rolls back profile + directory cleanly if extraction or downloads fail
     pub async fn import_mrpack(
         &self,
         archive_path: &Path,
-        app: Option<&tauri::AppHandle>,
+        app: Option<&AppHandle>,
     ) -> Result<ModpackRecord> {
+        let emit_progress = |stage: &str, percent: u32, detail: &str| {
+            if let Some(a) = app {
+                let _ = a.emit(
+                    "modpack:import-progress",
+                    serde_json::json!({
+                        "stage": stage,
+                        "percent": percent,
+                        "detail": detail,
+                    }),
+                );
+            }
+        };
+
+        emit_progress("reading", 10, "Reading modrinth.index.json...");
         let file = File::open(archive_path)?;
         let mut zip = ZipArchive::new(file)?;
         let mut index_str = String::new();
         zip.by_name("modrinth.index.json")
-            .map_err(|_| LauncherError::Archive("Invalid .mrpack: missing modrinth.index.json".into()))?
+            .map_err(|_| {
+                LauncherError::Archive("Invalid .mrpack: missing modrinth.index.json".into())
+            })?
             .read_to_string(&mut index_str)?;
         drop(zip);
 
@@ -197,7 +218,11 @@ impl ModpackManager {
             .dependencies
             .get("minecraft")
             .cloned()
-            .ok_or_else(|| LauncherError::Validation("Modpack index missing Minecraft version dependency".into()))?;
+            .ok_or_else(|| {
+                LauncherError::Validation(
+                    "Modpack index missing Minecraft version dependency".into(),
+                )
+            })?;
 
         let (loader, loader_version) = if let Some(v) = index.dependencies.get("fabric-loader") {
             ("fabric".to_string(), Some(v.clone()))
@@ -229,24 +254,49 @@ impl ModpackManager {
         })?;
         let game_dir = PathBuf::from(&profile.game_dir);
 
-        // Safely extract overrides/ and client-overrides/
-        let _ = safe_extract_zip(archive_path, &game_dir, Some("overrides/"));
-        let _ = safe_extract_zip(archive_path, &game_dir, Some("client-overrides/"));
+        // Extract overrides/ and client-overrides/ strictly — propagate ANY error and rollback!
+        emit_progress("extracting", 25, "Extracting overrides safely...");
+        if let Err(err) =
+            safe_extract_zip_with_options(archive_path, &game_dir, Some("overrides/"), true)
+        {
+            let _ = self.profiles.delete_profile(&profile.id, true);
+            return Err(err);
+        }
+        emit_progress("extracting", 40, "Extracting client-overrides safely...");
+        if let Err(err) =
+            safe_extract_zip_with_options(archive_path, &game_dir, Some("client-overrides/"), true)
+        {
+            let _ = self.profiles.delete_profile(&profile.id, true);
+            return Err(err);
+        }
 
-        // Download declared files with hash checks and strict destination bounds.
+        // Prepare and verify download requests
         let mut reqs = Vec::new();
         let mut missing = Vec::new();
         for f in index.files {
             let dest = game_dir.join(&f.path);
             if ensure_under_root(&game_dir, &dest).is_err() {
-                missing.push(format!("Blocked unsafe path: {}", f.path));
+                let _ = self.profiles.delete_profile(&profile.id, true);
+                return Err(LauncherError::Security(format!(
+                    "Blocked unsafe modpack file path: {}",
+                    f.path
+                )));
+            }
+            if dest.exists() {
                 continue;
             }
             let Some(url) = f.downloads.first().cloned() else {
                 missing.push(format!("No download URL for {}", f.path));
                 continue;
             };
-            let hash = f.hashes.get("sha512").or_else(|| f.hashes.get("sha1")).cloned();
+            let hash = f
+                .hashes
+                .get("sha512")
+                .or_else(|| f.hashes.get("sha1"))
+                .cloned();
+            if hash.is_none() {
+                missing.push(format!("No SHA-1/SHA-512 hash provided for {}", f.path));
+            }
             reqs.push(DownloadRequest {
                 label: f.path,
                 url,
@@ -254,14 +304,27 @@ impl ModpackManager {
                 expected_hash: hash,
             });
         }
+
         if !reqs.is_empty() {
-            self.downloader.download_batch(reqs, app.cloned(), None).await?;
+            emit_progress(
+                "downloading",
+                55,
+                &format!("Downloading {} modpack file(s)...", reqs.len()),
+            );
+            if let Err(err) = self
+                .downloader
+                .download_batch(reqs, app.cloned(), None)
+                .await
+            {
+                let _ = self.profiles.delete_profile(&profile.id, true);
+                return Err(err);
+            }
         }
 
         let now = Utc::now().to_rfc3339();
         let rec = ModpackRecord {
             id: Uuid::new_v4().to_string(),
-            profile_id: profile.id,
+            profile_id: profile.id.clone(),
             name: index.name,
             author: "Modrinth Pack".into(),
             version: index.version_id.unwrap_or_else(|| "1.0.0".into()),
@@ -275,18 +338,25 @@ impl ModpackManager {
             created_at: now.clone(),
             updated_at: now,
         };
-        self.insert_record(&rec, &index_str)?;
+        if let Err(err) = self.insert_record(&rec, &index_str) {
+            let _ = self.profiles.delete_profile(&profile.id, true);
+            return Err(err);
+        }
+
+        emit_progress("done", 100, "Modpack import completed.");
         Ok(rec)
     }
 
-    /// Imports CurseForge `manifest.json` metadata & overrides safely.
-    /// Flags mod files cleanly as pending resolution if CurseForge API key is not configured.
+    /// Imports CurseForge `manifest.json` metadata & overrides safely with strict error propagation
+    /// and rollback on extraction failure. Flags referenced files cleanly when CF API key is absent.
     pub fn import_curseforge_zip(&self, archive_path: &Path) -> Result<ModpackRecord> {
         let file = File::open(archive_path)?;
         let mut zip = ZipArchive::new(file)?;
         let mut manifest_raw = String::new();
         zip.by_name("manifest.json")
-            .map_err(|_| LauncherError::Archive("Invalid CurseForge pack: missing manifest.json".into()))?
+            .map_err(|_| {
+                LauncherError::Archive("Invalid CurseForge pack: missing manifest.json".into())
+            })?
             .read_to_string(&mut manifest_raw)?;
         drop(zip);
 
@@ -298,7 +368,9 @@ impl ModpackManager {
             .find(|l| l.primary == Some(true))
             .or_else(|| manifest.minecraft.mod_loaders.first());
 
-        let (loader, loader_version): (String, Option<String>) = match primary_loader.map(|l| l.id.as_str()) {
+        let (loader, loader_version): (String, Option<String>) = match primary_loader
+            .map(|l| l.id.as_str())
+        {
             Some(s) if s.starts_with("fabric-") => ("fabric".into(), Some(s[7..].to_string())),
             Some(s) if s.starts_with("quilt-") => ("quilt".into(), Some(s[6..].to_string())),
             Some(s) if s.starts_with("neoforge-") => ("neoforge".into(), Some(s[9..].to_string())),
@@ -323,7 +395,13 @@ impl ModpackManager {
             notes: None,
         })?;
         let game_dir = PathBuf::from(&profile.game_dir);
-        let _ = safe_extract_zip(archive_path, &game_dir, Some("overrides/"));
+
+        if let Err(err) =
+            safe_extract_zip_with_options(archive_path, &game_dir, Some("overrides/"), true)
+        {
+            let _ = self.profiles.delete_profile(&profile.id, true);
+            return Err(err);
+        }
 
         let missing: Vec<String> = manifest
             .files
@@ -334,7 +412,7 @@ impl ModpackManager {
         let now = Utc::now().to_rfc3339();
         let rec = ModpackRecord {
             id: Uuid::new_v4().to_string(),
-            profile_id: profile.id,
+            profile_id: profile.id.clone(),
             name: manifest.name,
             author: manifest.author.unwrap_or_else(|| "CurseForge".into()),
             version: manifest.version.unwrap_or_else(|| "1.0.0".into()),
@@ -348,7 +426,10 @@ impl ModpackManager {
             created_at: now.clone(),
             updated_at: now,
         };
-        self.insert_record(&rec, &manifest_raw)?;
+        if let Err(err) = self.insert_record(&rec, &manifest_raw) {
+            let _ = self.profiles.delete_profile(&profile.id, true);
+            return Err(err);
+        }
         Ok(rec)
     }
 
@@ -362,7 +443,10 @@ impl ModpackManager {
         let game_dir = PathBuf::from(&profile.game_dir);
 
         let mut deps = serde_json::Map::new();
-        deps.insert("minecraft".into(), serde_json::Value::String(pack.minecraft_version));
+        deps.insert(
+            "minecraft".into(),
+            serde_json::Value::String(pack.minecraft_version),
+        );
         if let Some(lv) = pack.loader_version {
             let key = match pack.loader.as_str() {
                 "fabric" => "fabric-loader",
@@ -393,13 +477,15 @@ impl ModpackManager {
         zip.start_file("modrinth.index.json", opts)?;
         zip.write_all(serde_json::to_string_pretty(&index)?.as_bytes())?;
 
-        // Include config/ and mods/ as overrides in offline export
         for folder in ["config", "mods"] {
             let dir = game_dir.join(folder);
             if !dir.exists() {
                 continue;
             }
-            for entry in walkdir::WalkDir::new(&dir).into_iter().filter_map(|e| e.ok()) {
+            for entry in walkdir::WalkDir::new(&dir)
+                .into_iter()
+                .filter_map(|e| e.ok())
+            {
                 if !entry.file_type().is_file() {
                     continue;
                 }
@@ -482,5 +568,70 @@ impl ModpackManager {
             )?;
             Ok(())
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::modules::launcher_core::LauncherPaths;
+    use tempfile::tempdir;
+
+    #[tokio::test]
+    async fn mrpack_import_rolls_back_on_zip_slip_override() {
+        let dir = tempdir().unwrap();
+        let paths = LauncherPaths::from_root(dir.path().to_path_buf()).unwrap();
+        let db = Database::open(&paths.database).unwrap();
+        let profiles = ProfileManager::new(db.clone(), paths);
+        let dl = DownloadEngine::new(reqwest::Client::new(), db.clone(), 2);
+        let mgr = ModpackManager::new(db, profiles.clone(), dl);
+
+        let pack_path = dir.path().join("evil.mrpack");
+        let f = File::create(&pack_path).unwrap();
+        let mut z = zip::ZipWriter::new(f);
+        let opts = SimpleFileOptions::default();
+        z.start_file("modrinth.index.json", opts).unwrap();
+        z.write_all(br#"{"name":"EvilPack","dependencies":{"minecraft":"1.21.1"},"files":[]}"#)
+            .unwrap();
+        z.start_file("overrides/../../escape.txt", opts).unwrap();
+        z.write_all(b"boom").unwrap();
+        z.finish().unwrap();
+
+        let res = mgr.import_mrpack(&pack_path, None).await;
+        assert!(matches!(res, Err(LauncherError::Security(_))));
+        assert!(profiles.list_profiles().unwrap().is_empty());
+        assert!(mgr.list_modpacks().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn mrpack_import_succeeds_and_extracts_overrides_and_client_overrides() {
+        let dir = tempdir().unwrap();
+        let paths = LauncherPaths::from_root(dir.path().to_path_buf()).unwrap();
+        let db = Database::open(&paths.database).unwrap();
+        let profiles = ProfileManager::new(db.clone(), paths);
+        let dl = DownloadEngine::new(reqwest::Client::new(), db.clone(), 2);
+        let mgr = ModpackManager::new(db, profiles.clone(), dl);
+
+        let pack_path = dir.path().join("good.mrpack");
+        let f = File::create(&pack_path).unwrap();
+        let mut z = zip::ZipWriter::new(f);
+        let opts = SimpleFileOptions::default();
+        z.start_file("modrinth.index.json", opts).unwrap();
+        z.write_all(
+            br#"{"name":"GoodPack","versionId":"1.2.0","dependencies":{"minecraft":"1.21.1","fabric-loader":"0.16.9"},"files":[]}"#,
+        )
+        .unwrap();
+        z.start_file("overrides/config/a.json", opts).unwrap();
+        z.write_all(br#"{"a":1}"#).unwrap();
+        z.start_file("client-overrides/options.txt", opts).unwrap();
+        z.write_all(b"gamma:1.0").unwrap();
+        z.finish().unwrap();
+
+        let rec = mgr.import_mrpack(&pack_path, None).await.unwrap();
+        assert_eq!(rec.loader, "fabric");
+        let p = profiles.get_profile(&rec.profile_id).unwrap();
+        let gd = PathBuf::from(p.game_dir);
+        assert!(gd.join("config/a.json").exists());
+        assert!(gd.join("options.txt").exists());
     }
 }

@@ -40,16 +40,22 @@ pub fn get_storage_summary(state: State<'_, AppState>) -> StorageSummary {
 
 #[tauri::command]
 pub fn open_folder_in_os(path: String) -> Result<()> {
-    let p = PathBuf::from(&path);
-    if !p.exists() {
-        return Err(LauncherError::NotFound(format!("Directory does not exist: {path}")));
+    if path.contains('\0') {
+        return Err(LauncherError::Security("Invalid path character".into()));
     }
+    let p = PathBuf::from(&path);
+    if !p.exists() || !p.is_dir() {
+        return Err(LauncherError::NotFound(format!(
+            "Directory does not exist: {path}"
+        )));
+    }
+    let canon = std::fs::canonicalize(&p)?;
     #[cfg(target_os = "windows")]
-    std::process::Command::new("explorer").arg(&p).spawn()?;
+    std::process::Command::new("explorer").arg(&canon).spawn()?;
     #[cfg(target_os = "macos")]
-    std::process::Command::new("open").arg(&p).spawn()?;
+    std::process::Command::new("open").arg(&canon).spawn()?;
     #[cfg(target_os = "linux")]
-    std::process::Command::new("xdg-open").arg(&p).spawn()?;
+    std::process::Command::new("xdg-open").arg(&canon).spawn()?;
     Ok(())
 }
 
@@ -81,11 +87,17 @@ pub async fn complete_microsoft_login(
     device_code: String,
     interval: u64,
 ) -> Result<AccountSummary> {
-    state.auth.complete_device_code_login(&device_code, interval).await
+    state
+        .auth
+        .complete_device_code_login(&device_code, interval)
+        .await
 }
 
 #[tauri::command]
-pub async fn refresh_account(state: State<'_, AppState>, account_id: String) -> Result<AccountSummary> {
+pub async fn refresh_account(
+    state: State<'_, AppState>,
+    account_id: String,
+) -> Result<AccountSummary> {
     state.auth.refresh_account(&account_id).await
 }
 
@@ -121,7 +133,9 @@ pub async fn list_loader_versions(
         "forge" => state.forge.list_loader_versions(&mc_version).await,
         "neoforge" => state.neoforge.list_loader_versions(&mc_version).await,
         "vanilla" => Ok(vec![]),
-        other => Err(LauncherError::Validation(format!("Unsupported loader: {other}"))),
+        other => Err(LauncherError::Validation(format!(
+            "Unsupported loader: {other}"
+        ))),
     }
 }
 
@@ -150,7 +164,10 @@ pub async fn repair_installation(
     state: State<'_, AppState>,
     mc_version: String,
 ) -> Result<RepairReport> {
-    state.minecraft.repair_installation(&mc_version, Some(&app)).await
+    state
+        .minecraft
+        .repair_installation(&mc_version, Some(&app))
+        .await
 }
 
 #[tauri::command]
@@ -185,7 +202,9 @@ pub fn check_java_compatibility(
     mc_version: String,
     metadata_java_major: Option<u32>,
 ) -> JavaCompatibility {
-    state.java.check_compatibility(&mc_version, metadata_java_major)
+    state
+        .java
+        .check_compatibility(&mc_version, metadata_java_major)
 }
 
 #[tauri::command]
@@ -246,13 +265,17 @@ pub fn delete_profile(
 
 #[tauri::command]
 pub fn export_profile(state: State<'_, AppState>, id: String, dest_path: String) -> Result<String> {
-    let p = state.profiles.export_profile_manifest(&id, &PathBuf::from(dest_path))?;
+    let p = state
+        .profiles
+        .export_profile_manifest(&id, &PathBuf::from(dest_path))?;
     Ok(p.to_string_lossy().to_string())
 }
 
 #[tauri::command]
 pub fn import_profile(state: State<'_, AppState>, src_path: String) -> Result<Profile> {
-    state.profiles.import_profile_manifest(&PathBuf::from(src_path))
+    state
+        .profiles
+        .import_profile_manifest(&PathBuf::from(src_path))
 }
 
 // ---------- Mods ----------
@@ -268,7 +291,10 @@ pub fn set_curseforge_api_key(state: State<'_, AppState>, api_key: String) -> Re
 }
 
 #[tauri::command]
-pub async fn search_mods(state: State<'_, AppState>, query: ModSearchQuery) -> Result<Vec<ModSearchHit>> {
+pub async fn search_mods(
+    state: State<'_, AppState>,
+    query: ModSearchQuery,
+) -> Result<Vec<ModSearchHit>> {
     state.mods.search_mods(query).await
 }
 
@@ -296,17 +322,30 @@ pub async fn install_mod(
 ) -> Result<Vec<InstalledMod>> {
     state
         .mods
-        .install_modrinth_mod(&profile_id, &project_id, version_id.as_deref(), install_deps, Some(&app))
+        .install_modrinth_mod(
+            &profile_id,
+            &project_id,
+            version_id.as_deref(),
+            install_deps,
+            Some(&app),
+        )
         .await
 }
 
 #[tauri::command]
-pub fn list_installed_mods(state: State<'_, AppState>, profile_id: String) -> Result<Vec<InstalledMod>> {
+pub fn list_installed_mods(
+    state: State<'_, AppState>,
+    profile_id: String,
+) -> Result<Vec<InstalledMod>> {
     state.mods.list_installed_mods(&profile_id)
 }
 
 #[tauri::command]
-pub fn toggle_mod(state: State<'_, AppState>, mod_id: String, enabled: bool) -> Result<InstalledMod> {
+pub fn toggle_mod(
+    state: State<'_, AppState>,
+    mod_id: String,
+    enabled: bool,
+) -> Result<InstalledMod> {
     state.mods.toggle_mod(&mod_id, enabled)
 }
 
@@ -316,7 +355,10 @@ pub fn remove_mod(state: State<'_, AppState>, mod_id: String) -> Result<()> {
 }
 
 #[tauri::command]
-pub fn check_mod_conflicts(state: State<'_, AppState>, profile_id: String) -> Result<Vec<ModConflictWarning>> {
+pub fn check_mod_conflicts(
+    state: State<'_, AppState>,
+    profile_id: String,
+) -> Result<Vec<ModConflictWarning>> {
     state.mods.check_conflicts(&profile_id)
 }
 
@@ -337,7 +379,10 @@ pub fn list_modpacks(state: State<'_, AppState>) -> Result<Vec<ModpackRecord>> {
 }
 
 #[tauri::command]
-pub fn create_modpack(state: State<'_, AppState>, input: CreateModpackInput) -> Result<ModpackRecord> {
+pub fn create_modpack(
+    state: State<'_, AppState>,
+    input: CreateModpackInput,
+) -> Result<ModpackRecord> {
     state.modpacks.create_custom_modpack(input)
 }
 
@@ -347,12 +392,20 @@ pub async fn import_mrpack(
     state: State<'_, AppState>,
     archive_path: String,
 ) -> Result<ModpackRecord> {
-    state.modpacks.import_mrpack(&PathBuf::from(archive_path), Some(&app)).await
+    state
+        .modpacks
+        .import_mrpack(&PathBuf::from(archive_path), Some(&app))
+        .await
 }
 
 #[tauri::command]
-pub fn import_curseforge_pack(state: State<'_, AppState>, archive_path: String) -> Result<ModpackRecord> {
-    state.modpacks.import_curseforge_zip(&PathBuf::from(archive_path))
+pub fn import_curseforge_pack(
+    state: State<'_, AppState>,
+    archive_path: String,
+) -> Result<ModpackRecord> {
+    state
+        .modpacks
+        .import_curseforge_zip(&PathBuf::from(archive_path))
 }
 
 #[tauri::command]
@@ -361,7 +414,9 @@ pub fn export_mrpack(
     modpack_id: String,
     dest_path: String,
 ) -> Result<String> {
-    let p = state.modpacks.export_mrpack(&modpack_id, &PathBuf::from(dest_path))?;
+    let p = state
+        .modpacks
+        .export_mrpack(&modpack_id, &PathBuf::from(dest_path))?;
     Ok(p.to_string_lossy().to_string())
 }
 
@@ -378,7 +433,10 @@ pub fn delete_modpack(state: State<'_, AppState>, modpack_id: String) -> Result<
 // ---------- Resource Packs & Shaders ----------
 
 #[tauri::command]
-pub fn list_resource_packs(state: State<'_, AppState>, profile_id: String) -> Result<Vec<ResourcePackItem>> {
+pub fn list_resource_packs(
+    state: State<'_, AppState>,
+    profile_id: String,
+) -> Result<Vec<ResourcePackItem>> {
     state.resourcepacks.list_packs(&profile_id)
 }
 
@@ -388,11 +446,17 @@ pub fn import_resource_pack(
     profile_id: String,
     source_zip: String,
 ) -> Result<ResourcePackItem> {
-    state.resourcepacks.import_pack(&profile_id, &PathBuf::from(source_zip))
+    state
+        .resourcepacks
+        .import_pack(&profile_id, &PathBuf::from(source_zip))
 }
 
 #[tauri::command]
-pub fn toggle_resource_pack(state: State<'_, AppState>, pack_id: String, enabled: bool) -> Result<()> {
+pub fn toggle_resource_pack(
+    state: State<'_, AppState>,
+    pack_id: String,
+    enabled: bool,
+) -> Result<()> {
     state.resourcepacks.toggle_pack(&pack_id, enabled)
 }
 
@@ -531,7 +595,9 @@ pub fn sync_pvp_config_to_profile(
     profile_id: String,
     config: PvpClientConfig,
 ) -> Result<String> {
-    let p = state.pvp_client.sync_config_to_profile(&profile_id, &config)?;
+    let p = state
+        .pvp_client
+        .sync_config_to_profile(&profile_id, &config)?;
     Ok(p.to_string_lossy().to_string())
 }
 
@@ -585,7 +651,9 @@ pub fn update_server(
     port: u16,
     favorite: bool,
 ) -> Result<()> {
-    state.servers.update_server(&id, &name, &address, port, favorite)
+    state
+        .servers
+        .update_server(&id, &name, &address, port, favorite)
 }
 
 #[tauri::command]
@@ -594,7 +662,11 @@ pub fn delete_server(state: State<'_, AppState>, id: String) -> Result<()> {
 }
 
 #[tauri::command]
-pub fn toggle_server_favorite(state: State<'_, AppState>, id: String, favorite: bool) -> Result<()> {
+pub fn toggle_server_favorite(
+    state: State<'_, AppState>,
+    id: String,
+    favorite: bool,
+) -> Result<()> {
     state.servers.toggle_favorite(&id, favorite)
 }
 
@@ -624,12 +696,18 @@ pub fn import_servers_json(state: State<'_, AppState>, raw_json: String) -> Resu
 // ---------- Media ----------
 
 #[tauri::command]
-pub fn list_screenshots(state: State<'_, AppState>, profile_id: Option<String>) -> Result<Vec<MediaItem>> {
+pub fn list_screenshots(
+    state: State<'_, AppState>,
+    profile_id: Option<String>,
+) -> Result<Vec<MediaItem>> {
     state.media.list_screenshots(profile_id.as_deref())
 }
 
 #[tauri::command]
-pub fn list_replays(state: State<'_, AppState>, profile_id: Option<String>) -> Result<Vec<MediaItem>> {
+pub fn list_replays(
+    state: State<'_, AppState>,
+    profile_id: Option<String>,
+) -> Result<Vec<MediaItem>> {
     state.media.list_replays(profile_id.as_deref())
 }
 
@@ -656,7 +734,11 @@ pub fn pause_download(state: State<'_, AppState>, id: String) -> Result<()> {
 }
 
 #[tauri::command]
-pub async fn retry_download(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<String> {
+pub async fn retry_download(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<String> {
     let p = state.downloader.retry_task(&id, Some(&app)).await?;
     Ok(p.to_string_lossy().to_string())
 }
@@ -684,7 +766,9 @@ pub fn export_crash_report(
     report_id: String,
     dest_path: String,
 ) -> Result<String> {
-    let p = state.crashes.export_report(&report_id, &PathBuf::from(dest_path))?;
+    let p = state
+        .crashes
+        .export_report(&report_id, &PathBuf::from(dest_path))?;
     Ok(p.to_string_lossy().to_string())
 }
 
@@ -696,8 +780,13 @@ pub fn get_settings(state: State<'_, AppState>) -> Result<LauncherSettings> {
 }
 
 #[tauri::command]
-pub fn save_settings(state: State<'_, AppState>, settings: LauncherSettings) -> Result<LauncherSettings> {
-    state.downloader.set_max_concurrent(settings.max_concurrent_downloads);
+pub fn save_settings(
+    state: State<'_, AppState>,
+    settings: LauncherSettings,
+) -> Result<LauncherSettings> {
+    state
+        .downloader
+        .set_max_concurrent(settings.max_concurrent_downloads);
     state.settings.save(&settings)
 }
 
@@ -717,10 +806,39 @@ pub fn backup_launcher_database(state: State<'_, AppState>) -> Result<String> {
 }
 
 #[tauri::command]
+pub fn get_update_public_key_status(state: State<'_, AppState>) -> bool {
+    state.updater.get_public_key_hex().is_some()
+}
+
+#[tauri::command]
+pub fn set_update_public_key(state: State<'_, AppState>, pub_key_hex: String) -> Result<()> {
+    state.updater.set_public_key_hex(&pub_key_hex)
+}
+
+#[tauri::command]
 pub async fn check_for_updates(state: State<'_, AppState>) -> Result<UpdateCheckResult> {
     let cfg = state.settings.load()?;
     state
         .updater
-        .check_for_updates(&cfg.release_channel, &cfg.update_manifest_url)
+        .check_for_updates(&cfg.release_channel, &cfg.update_manifest_url, false)
+        .await
+}
+
+#[tauri::command]
+pub async fn download_and_stage_update(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    manifest: crate::modules::update_manager::SignedUpdateManifest,
+) -> Result<crate::modules::update_manager::StagedUpdate> {
+    let cfg = state.settings.load()?;
+    state
+        .updater
+        .download_and_stage_update(
+            &manifest,
+            &cfg.release_channel,
+            false,
+            &state.downloader,
+            Some(&app),
+        )
         .await
 }

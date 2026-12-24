@@ -1,73 +1,62 @@
 # Windows 10/11 Build Instructions (Installer & Portable)
 
-JABAZ Launcher targets Windows 10 and Windows 11 (64-bit) using Tauri 2 + WebView2.
+JABAZ Launcher Windows 10 aur Windows 11 (x86_64) ko **Tauri 2 + WebView2** ke through target karta hai.
 
 ---
 
-## Build on Windows 10/11 (Recommended)
+## Option A — GitHub Actions (`windows-latest`) CI Build (Recommended jab aap Linux par ho)
+
+Is repository mein ready-to-use Windows CI workflow add kar diya gaya hai:
+`.github/workflows/windows-release.yml`
+
+### Steps:
+1. Repository ko GitHub par push karo (`main` branch ya `v1.0.0` tag).
+2. GitHub repo → **Actions** tab → **Build Windows Installer & Portable Release** select karo.
+3. **Run workflow** click karo (ya `git tag v1.0.0 && git push origin v1.0.0`).
+4. Workflow automatically run karega:
+   - `npm ci`
+   - `npm run build`
+   - `npm test`
+   - `cargo fmt --all -- --check`
+   - `cargo clippy --all-targets --all-features -- -D warnings`
+   - `cargo test --all`
+   - `npx tauri build --target x86_64-pc-windows-msvc --bundles nsis`
+   - Outputs copy honge `release/windows/` mein + `SHA256SUMS.txt` generate hoga.
+5. Job complete hone ke baad **Artifacts** se `jabaz-launcher-windows-x64` download karo:
+   - `release/windows/JABAZ-Launcher-Setup-x64.exe`
+   - `release/windows/JABAZ-Launcher-Portable-x64.exe`
+   - `release/windows/SHA256SUMS.txt`
+
+---
+
+## Option B — Local Build on Windows 10/11 (x64)
 
 ### Prerequisites
-1. **Microsoft C++ Build Tools** (Desktop development with C++ workload).
-2. **Rust** (`rustup` targeting `x86_64-pc-windows-msvc`).
-3. **Node.js 20+** and **npm**.
-4. **WebView2 Runtime** (pre-installed on Windows 11 and modern Windows 10).
+1. **Microsoft Visual Studio C++ Build Tools** (`Desktop development with C++`) + Windows SDK.
+2. **Rust** (`rustup target add x86_64-pc-windows-msvc`).
+3. **Node.js 22+** aur **npm**.
+4. **WebView2 Runtime** (Windows 11 / updated Windows 10 mein built-in).
 
-### Steps
+### Commands
 ```powershell
-git clone <your-repo-url> jabaz-launcher
-cd jabaz-launcher
-npm install
+npm ci
 npm run build
-npx tauri build --target x86_64-pc-windows-msvc
+npm test
+cd src-tauri
+cargo fmt --all -- --check
+cargo clippy --all-targets --all-features -- -D warnings
+cargo test --all
+cd ..
+npx tauri build --target x86_64-pc-windows-msvc --bundles nsis
 ```
 
-### Build Outputs
-After compilation finishes:
-- **Windows NSIS Installer**:
-  `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/JABAZ Launcher_1.0.0_x64-setup.exe`
-- **Windows MSI Installer**:
-  `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi/JABAZ Launcher_1.0.0_x64_en-US.msi`
-- **Portable Executable**:
-  `src-tauri/target/x86_64-pc-windows-msvc/release/jabaz-launcher.exe`
+### Actual Generated Outputs
+- **NSIS Installer:** `src-tauri\target\x86_64-pc-windows-msvc\release\bundle\nsis\JABAZ Launcher_1.0.0_x64-setup.exe`
+- **Portable Executable:** `src-tauri\target\x86_64-pc-windows-msvc\release\jabaz-launcher.exe`
 
-*(Note: For distribution to end users without a SmartScreen warning, sign the installer and executable with a Windows code-signing certificate using `signtool.exe` or Tauri's `windows.certificateThumbprint` config.)*
+*(Public distribution se pehle `signtool.exe` ya Tauri `windows.certificateThumbprint` se code-sign zaroor karein taaki Windows SmartScreen warning na aaye.)*
 
 ---
 
-## Linux Build Outputs (Current Build Environment)
-
-In this Linux container, you can produce native Linux artifacts (`.deb`, `.AppImage`, and standalone binary):
-```bash
-npm run build
-npx tauri build --bundles deb
-```
-
-*Cross-compiling Windows WebView2/NSIS executables directly from Linux without a Windows SDK/MSVC toolchain is not fully supported by Tauri's `tauri-plugin-*` native crates (`windows-native` keyring); use a Windows runner or GitHub Actions `windows-latest` job (see below).*
-
----
-
-## Sample GitHub Actions CI Workflow for Windows Builds
-
-```yaml
-name: Build Windows Installer
-on:
-  workflow_dispatch:
-jobs:
-  build-windows:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - uses: dtolnay/rust-toolchain@stable
-      - run: npm ci
-      - run: npm run build
-      - run: npx tauri build --bundles nsis
-      - uses: actions/upload-artifact@v4
-        with:
-          name: jabaz-launcher-windows
-          path: |
-            src-tauri/target/release/bundle/nsis/*.exe
-            src-tauri/target/release/jabaz-launcher.exe
-```
+## Important Note About Linux Sandbox
+Ye development environment **Ubuntu 24.04 Linux** hai. Yahan Linux binaries compile aur verify hui hain — **koi bhi Linux binary rename karke `.exe` nahi banayi gayi hai**. Genuine Windows `.exe` sirf Windows MSVC toolchain (`windows-latest` GitHub Actions ya local Windows PC) se banega.

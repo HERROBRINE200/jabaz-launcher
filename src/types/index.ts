@@ -454,14 +454,40 @@ export interface LauncherSettings {
   update_manifest_url: string;
 }
 
+export interface SignedUpdateManifest {
+  format_version: number;
+  channel: string;
+  version: string;
+  published_at: string;
+  changelog: string;
+  artifact_name: string;
+  artifact_url: string;
+  expected_size_bytes: number;
+  sha256: string;
+  signature_hex: string;
+  min_supported_version?: string | null;
+}
+
+export interface StagedUpdate {
+  version: string;
+  staged_path: string;
+  sha256: string;
+  size_bytes: number;
+  rollback_marker: string;
+  verified: boolean;
+}
+
 export interface UpdateCheckResult {
   current_version: string;
   channel: string;
-  status: 'up_to_date' | 'update_available' | 'not_configured' | 'error';
+  status: 'up_to_date' | 'update_available' | 'not_configured' | 'error' | 'unsigned_rejected';
   latest_version: string | null;
   changelog: string | null;
   download_url: string | null;
+  artifact_name: string | null;
+  expected_size_bytes: number | null;
   sha256: string | null;
   signature_hex: string | null;
+  signature_verified: boolean;
   message: string;
 }

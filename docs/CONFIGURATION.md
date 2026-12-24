@@ -31,19 +31,30 @@ Modrinth works immediately with zero API keys. To enable **CurseForge** mod sear
 
 ## 3. Signed Launcher Updater (Optional)
 
-To enable automatic release checking on `/about`:
-1. Host a JSON manifest at an HTTPS endpoint matching:
+To enable verified automatic update checks on `/about`:
+1. Generate an **Ed25519** signing keypair offline (never commit the private key!).
+2. Host a JSON manifest at an **HTTPS** endpoint matching `SignedUpdateManifest` v1:
    ```json
    {
+     "format_version": 1,
+     "channel": "stable",
      "version": "1.0.1",
-     "changelog": "Bug fixes and loader improvements.",
-     "url": "https://updates.example.com/JABAZ-Launcher_1.0.1_x64-setup.exe",
-     "sha256": "<64-char hex>",
-     "signature": "<128-char Ed25519 signature hex>"
+     "published_at": "2026-12-25T00:00:00Z",
+     "changelog": "Forge/NeoForge fixes and stability improvements.",
+     "artifact_name": "JABAZ-Launcher-Setup-x64.exe",
+     "artifact_url": "https://updates.example.com/JABAZ-Launcher-Setup-x64.exe",
+     "expected_size_bytes": 12345678,
+     "sha256": "<64-char lowercase sha256 hex>",
+     "signature_hex": "<128-char Ed25519 signature hex over canonical string>"
    }
    ```
-2. Set the endpoint URL under **Settings → General → Signed Update Manifest URL**.
-3. The backend verifies detached Ed25519 signatures via `UpdateManager::verify_ed25519_signature` before staging any update artifact.
+3. The Ed25519 signature must sign the exact canonical string:
+   ```text
+   v{format_version}|{channel}|{version}|{artifact_name}|{artifact_url}|{expected_size_bytes}|{sha256_lowercase}
+   ```
+4. Set the **HTTPS Manifest URL** under **Settings → General → Signed Update Manifest URL**.
+5. Set the **64-hex Ed25519 Public Key** under **About → Set Release Public Key** (or `JABAZ_UPDATE_PUBKEY` env var).
+6. Unsigned manifests, `http://` URLs, wrong channels, size mismatches, hash mismatches, invalid signatures, and downgrades are strictly rejected.
 
 ---
 

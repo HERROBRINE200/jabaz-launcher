@@ -81,7 +81,9 @@ impl ServerManager {
         let name = input.name.trim();
         let addr = input.address.trim();
         if name.is_empty() || addr.is_empty() {
-            return Err(LauncherError::Validation("Server name and address are required.".into()));
+            return Err(LauncherError::Validation(
+                "Server name and address are required.".into(),
+            ));
         }
         let (clean_host, parsed_port) = if let Some((h, p)) = addr.rsplit_once(':') {
             match p.parse::<u16>() {
@@ -137,7 +139,13 @@ impl ServerManager {
         self.db.with_conn(|conn| {
             let changed = conn.execute(
                 "UPDATE server_entries SET name=?1, address=?2, port=?3, favorite=?4 WHERE id=?5",
-                params![name.trim(), address.trim(), port as i64, if favorite { 1 } else { 0 }, id],
+                params![
+                    name.trim(),
+                    address.trim(),
+                    port as i64,
+                    if favorite { 1 } else { 0 },
+                    id
+                ],
             )?;
             if changed == 0 {
                 return Err(LauncherError::NotFound("Server entry not found".into()));

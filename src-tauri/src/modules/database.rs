@@ -72,10 +72,15 @@ impl Database {
         let stamp = Utc::now().format("%Y%m%d_%H%M%S");
         let dest = backup_dir.join(format!("jabaz_db_backup_{stamp}.sqlite"));
         if self.path == Path::new(":memory:") {
-            return Err(LauncherError::Validation("Cannot backup in-memory database".into()));
+            return Err(LauncherError::Validation(
+                "Cannot backup in-memory database".into(),
+            ));
         }
         self.with_conn(|conn| {
-            conn.execute("VACUUM INTO ?1", params![dest.to_string_lossy().to_string()])?;
+            conn.execute(
+                "VACUUM INTO ?1",
+                params![dest.to_string_lossy().to_string()],
+            )?;
             Ok(())
         })?;
         Ok(dest)
@@ -329,9 +334,8 @@ mod tests {
         let db = Database::in_memory().unwrap();
         let tables: Vec<String> = db
             .with_conn(|conn| {
-                let mut stmt = conn.prepare(
-                    "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name",
-                )?;
+                let mut stmt = conn
+                    .prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")?;
                 let rows = stmt
                     .query_map([], |r| r.get::<_, String>(0))?
                     .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -355,7 +359,10 @@ mod tests {
             "crash_reports",
             "pvp_configs",
         ] {
-            assert!(tables.contains(&required.to_string()), "Missing table: {required}");
+            assert!(
+                tables.contains(&required.to_string()),
+                "Missing table: {required}"
+            );
         }
     }
 }

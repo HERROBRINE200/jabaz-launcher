@@ -41,7 +41,12 @@ impl MediaManager {
         self.scan_kind("replay", "replay_recordings", profile_id)
     }
 
-    fn scan_kind(&self, kind: &str, folder: &str, filter_profile: Option<&str>) -> Result<Vec<MediaItem>> {
+    fn scan_kind(
+        &self,
+        kind: &str,
+        folder: &str,
+        filter_profile: Option<&str>,
+    ) -> Result<Vec<MediaItem>> {
         let profiles = self.profiles.list_profiles()?;
         let mut items = Vec::new();
         for prof in profiles {
@@ -116,7 +121,10 @@ impl MediaManager {
         let profile = self.profiles.get_profile(profile_id)?;
         let game_dir = PathBuf::from(&profile.game_dir);
         let stamp = Utc::now().format("%Y%m%d_%H%M%S");
-        let dest = self.paths.backups.join(format!("media_{}_{stamp}.zip", &profile.id[..8.min(profile.id.len())]));
+        let dest = self.paths.backups.join(format!(
+            "media_{}_{stamp}.zip",
+            &profile.id[..8.min(profile.id.len())]
+        ));
         fs::create_dir_all(&self.paths.backups)?;
         let file = File::create(&dest)?;
         let mut zip = zip::ZipWriter::new(file);
@@ -142,7 +150,9 @@ impl MediaManager {
         zip.finish()?;
         if added == 0 {
             let _ = fs::remove_file(&dest);
-            return Err(LauncherError::NotFound("No screenshots or replay files found to back up.".into()));
+            return Err(LauncherError::NotFound(
+                "No screenshots or replay files found to back up.".into(),
+            ));
         }
         Ok(dest.to_string_lossy().to_string())
     }
