@@ -1,0 +1,172 @@
+import { create } from 'zustand';
+import { api, extractErrorMessage, isTauriRuntime } from '@/lib/api';
+import type {
+  AccountSummary,
+  ActiveGameSession,
+  CrashReportItem,
+  DownloadTask,
+  LauncherSettings,
+  Profile,
+  SystemResources,
+} from '@/types';
+
+export interface ToastItem {
+  id: string;
+  title: string;
+  message?: string;
+  kind: 'info' | 'success' | 'warning' | 'error';
+}
+
+interface LauncherStore {
+  initialized: boolean;
+  desktopConnected: boolean;
+  profiles: Profile[];
+  selectedProfileId: string | null;
+  accounts: AccountSummary[];
+  system: SystemResources | null;
+  settings: LauncherSettings | null;
+  downloads: DownloadTask[];
+  crashes: CrashReportItem[];
+  runningSessions: ActiveGameSession[];
+  installBanner: { version: string; loader: string; stage: string; percent: number; detail: string } | null;
+  gameLogs: { profile_id: string; stream: string; line: string }[];
+  toasts: ToastItem[];
+  sidebarCollapsed: boolean;
+
+  bootstrap: () => Promise<void>;
+  refreshProfiles: () => Promise<void>;
+  refreshAccounts: () => Promise<void>;
+  refreshSystem: () => Promise<void>;
+  refreshDownloads: () => Promise<void>;
+  refreshCrashes: () => Promise<void>;
+  refreshRunningSessions: () => Promise<void>;
+  setSelectedProfileId: (id: string) => void;
+  setSettings: (s: LauncherSettings) => void;
+  setInstallBanner: (b: LauncherStore['installBanner']) => void;
+  appendGameLog: (entry: { profile_id: string; stream: string; line: string }) => void;
+  clearGameLogs: () => void;
+  setSidebarCollapsed: (c: boolean) => void;
+  pushToast: (toast: Omit<ToastItem, 'id'>) => void;
+  dismissToast: (id: string) => void;
+}
+
+export const useLauncherStore = create<LauncherStore>((set, get) => ({
+  initialized: false,
+  desktopConnected: isTauriRuntime(),
+  profiles: [],
+  selectedProfileId: null,
+  accounts: [],
+  system: null,
+  settings: null,
+  downloads: [],
+  crashes: [],
+  runningSessions: [],
+  installBanner: null,
+  gameLogs: [],
+  toasts: [],
+  sidebarCollapsed: false,
+
+  bootstrap: async () => {
+    const desktop = isTauriRuntime();
+    if (!desktop) {
+      set({ initialized: true, desktopConnected: false });
+      return;
+    }
+    try {
+      const [profiles, accounts, system, settings, downloads, crashes, runningSessions] =
+        await Promise.all([
+          api.listProfiles().catch(() => []),
+          api.listAccounts().catch(() => []),
+          api.getSystemResources().catch(() => null),
+          api.getSettings().catch(() => null),
+          api.listDownloads().catch(() => []),
+          api.listCrashReports().catch(() => []),
+          api.listRunningSessions().catch(() => []),
+        ]);
+
+      const defaultProfile = profiles.find((p) => p.is_default) ?? profiles[0] ?? null;
+      set({
+        initialized: true,
+        desktopConnected: true,
+        profiles,
+        selectedProfileId: get().selectedProfileId ?? defaultProfile?.id ?? null,
+        accounts,
+        system,
+        settings,
+        downloads,
+        crashes,
+        runningSessions,
+        sidebarCollapsed: settings?.sidebar_collapsed ?? false,
+      });
+    } catch (err) {
+      get().pushToast({
+        kind: 'error',
+        title: 'Initialization error',
+        message: extractErrorMessage(err),
+      });
+      set({ initialized: true });
+    }
+  },
+
+  refreshProfiles: async () => {
+    if (!isTauriRuntime()) return;
+    const profiles = await api.listProfiles();
+    const current = get().selectedProfileId;
+    const stillExists = profiles.some((p) => p.id === current);
+    set({
+      profiles,
+      selectedProfileId: stillExists
+        ? current
+        : (profiles.find((p) => p.is_default)?.id ?? profiles[0]?.id ?? null),
+    });
+  },
+
+  refreshAccounts: async () => {
+    if (!isTauriRuntime()) return;
+    const accounts = await api.listAccounts();
+    set({ accounts });
+  },
+
+  refreshSystem: async () => {
+    if (!isTauriRuntime()) return;
+    const system = await api.getSystemResources();
+    set({ system });
+  },
+
+  refreshDownloads: async () => {
+    if (!isTauriRuntime()) return;
+    const downloads = await api.listDownloads();
+    set({ downloads });
+  },
+
+  refreshCrashes: async () => {
+    if (!isTauriRuntime()) return;
+    const crashes = await api.listCrashReports();
+    set({ crashes });
+  },
+
+  refreshRunningSessions: async () => {
+    if (!isTauriRuntime()) return;
+    const runningSessions = await api.listRunningSessions();
+    set({ runningSessions });
+  },
+
+  setSelectedProfileId: (id) => set({ selectedProfileId: id }),
+  setSettings: (settings) => set({ settings, sidebarCollapsed: settings.sidebar_collapsed }),
+  setInstallBanner: (installBanner) => set({ installBanner }),
+  appendGameLog: (entry) =>
+    set((s) => ({ gameLogs: [...s.gameLogs.slice(-399), entry] })),
+  clearGameLogs: () => set({ gameLogs: [] }),
+  setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
+
+  pushToast: (toast) => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    set((s) => ({ toasts: [...s.toasts.slice(-4), { ...toast, id }] }));
+    setTimeout(() => {
+      set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
+    }, 5000);
+  },
+
+  dismissToast: (id) =>
+    set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+}));

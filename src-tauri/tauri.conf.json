@@ -1,0 +1,57 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "JABAZ Launcher",
+  "version": "1.0.0",
+  "identifier": "com.jabaz.launcher",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "JABAZ Launcher",
+        "width": 1340,
+        "height": 840,
+        "minWidth": 1024,
+        "minHeight": 680,
+        "decorations": true,
+        "transparent": false,
+        "center": true,
+        "backgroundColor": "#04070f"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: asset: https://asset.localhost https://cdn.modrinth.com https://media.forgecdn.net https://textures.minecraft.net https://crafatar.com https://mc-heads.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self' ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
+    "shortDescription": "Your Minecraft. Your Rules. Your Ecosystem.",
+    "longDescription": "JABAZ Launcher is a modern, secure, modular desktop launcher for Minecraft with Vanilla, Fabric, Forge, NeoForge, and Quilt support, integrated mod and modpack management, Performance Lab, and fair-play JABAZ PvP client configuration.",
+    "category": "Game",
+    "copyright": "Copyright © 2026 JABAZ Team",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false
+      }
+    },
+    "linux": {
+      "deb": {
+        "depends": ["libwebkit2gtk-4.1-0", "libgtk-3-0"]
+      }
+    }
+  }
+}

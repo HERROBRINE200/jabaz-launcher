@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+
+# Frontend build
+dist/
+*.local
+
+# Rust / Tauri build
+src-tauri/target/
+src-tauri/gen/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.log
+*.swp
+*.swo
+
+# Local secrets & runtime data
+.env
+.env.*
+*.enc
+*.sqlite
+*.db
+*.db-wal
+*.db-shm
+
+# Release artifacts (keep .gitkeep if desired)
+release/windows/*.exe
+release/windows/*.msi

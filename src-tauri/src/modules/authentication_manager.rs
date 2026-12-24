@@ -1,0 +1,598 @@
+use crate::error::{LauncherError, Result};
+use crate::modules::database::Database;
+use crate::modules::secure_storage::SecureStorage;
+use chrono::{Duration, Utc};
+use reqwest::Client;
+use rusqlite::params;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+const MS_DEVICE_CODE_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode";
+const MS_TOKEN_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
+const XBL_AUTH_URL: &str = "https://user.auth.xboxlive.com/user/authenticate";
+const XSTS_AUTH_URL: &str = "https://xsts.auth.xboxlive.com/xsts/authorize";
+const MC_LOGIN_URL: &str = "https://api.minecraftservices.com/authentication/login_with_xbox";
+const MC_ENTITLEMENTS_URL: &str = "https://api.minecraftservices.com/entitlements/mcstore";
+const MC_PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft/profile";
+const MS_SCOPE: &str = "XboxLive.signin offline_access";
+
+/// Public account record safe to serialize to frontend JavaScript.
+/// NEVER contains access tokens or refresh tokens.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AccountSummary {
+    pub id: String,
+    pub uuid: String,
+    pub username: String,
+    pub skin_url: Option<String>,
+    pub cape_url: Option<String>,
+    pub is_active: bool,
+    pub entitlement_verified: bool,
+    pub expires_at: Option<String>,
+    pub session_expired: bool,
+    pub created_at: String,
+}
+
+/// Device code challenge returned to UI so the user signs in on Microsoft's official website.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeviceCodeChallenge {
+    pub device_code: String,
+    pub user_code: String,
+    pub verification_uri: String,
+    pub expires_in: u64,
+    pub interval: u64,
+    pub message: String,
+}
+
+/// Internal credential bundle stored strictly in OS SecureStorage, never sent to frontend.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct StoredCredentials {
+    ms_refresh_token: String,
+    mc_access_token: String,
+    expires_at: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct MsTokenResponse {
+    access_token: String,
+    refresh_token: Option<String>,
+    #[allow(dead_code)]
+    expires_in: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+struct XboxAuthResponse {
+    #[serde(rename = "Token")]
+    token: String,
+    #[serde(rename = "DisplayClaims")]
+    display_claims: DisplayClaims,
+}
+
+#[derive(Debug, Deserialize)]
+struct DisplayClaims {
+    xui: Vec<XuiClaim>,
+}
+
+#[derive(Debug, Deserialize)]
+struct XuiClaim {
+    uhs: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct McLoginResponse {
+    access_token: String,
+    expires_in: i64,
+}
+
+#[derive(Debug, Deserialize)]
+struct McEntitlementsResponse {
+    items: Vec<McEntitlementItem>,
+}
+
+#[derive(Debug, Deserialize)]
+struct McEntitlementItem {
+    name: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct McProfileResponse {
+    id: String,
+    name: String,
+    skins: Option<Vec<McTexture>>,
+    capes: Option<Vec<McTexture>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct McTexture {
+    state: Option<String>,
+    url: String,
+}
+
+/// Internal launch session resolved solely in the Rust backend immediately before launching Java.
+pub struct LaunchAuthSession {
+    pub username: String,
+    pub uuid: String,
+    pub access_token: String,
+}
+
+/// Manages legitimate Microsoft -> Xbox Live -> XSTS -> Minecraft Services authentication.
+/// Zero password handling, zero token exposure to frontend, zero ownership bypass.
+#[derive(Clone)]
+pub struct AuthenticationManager {
+    client: Client,
+    db: Database,
+    secure_storage: std::sync::Arc<SecureStorage>,
+}
+
+impl AuthenticationManager {
+    pub fn new(
+        client: Client,
+        db: Database,
+        secure_storage: std::sync::Arc<SecureStorage>,
+    ) -> Self {
+        Self {
+            client,
+            db,
+            secure_storage,
+        }
+    }
+
+    /// Reads the configured Azure AD application Client ID (either from settings or env var).
+    /// JABAZ Launcher does not hardcode unauthorized third-party Client IDs.
+    pub fn get_client_id(&self) -> Option<String> {
+        if let Ok(Some(val)) = self.secure_storage.get_secret("ms_oauth_client_id") {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+        std::env::var("JABAZ_MS_CLIENT_ID")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    }
+
+    pub fn set_client_id(&self, client_id: &str) -> Result<()> {
+        let trimmed = client_id.trim();
+        if trimmed.is_empty() {
+            return self.secure_storage.delete_secret("ms_oauth_client_id");
+        }
+        if uuid::Uuid::parse_str(trimmed).is_err() {
+            return Err(LauncherError::Validation(
+                "Microsoft Entra / Azure AD Client ID must be a valid GUID/UUID".into(),
+            ));
+        }
+        self.secure_storage.set_secret("ms_oauth_client_id", trimmed)
+    }
+
+    pub fn list_accounts(&self) -> Result<Vec<AccountSummary>> {
+        let now = Utc::now();
+        self.db.with_conn(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id, uuid, username, skin_url, cape_url, is_active,
+                        entitlement_verified, expires_at, created_at
+                 FROM accounts ORDER BY is_active DESC, username ASC",
+            )?;
+            let rows = stmt
+                .query_map([], |row| {
+                    let expires_at: Option<String> = row.get(7)?;
+                    let session_expired = expires_at
+                        .as_deref()
+                        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+                        .map(|dt| dt < now)
+                        .unwrap_or(true);
+                    Ok(AccountSummary {
+                        id: row.get(0)?,
+                        uuid: row.get(1)?,
+                        username: row.get(2)?,
+                        skin_url: row.get(3)?,
+                        cape_url: row.get(4)?,
+                        is_active: row.get::<_, i64>(5)? != 0,
+                        entitlement_verified: row.get::<_, i64>(6)? != 0,
+                        expires_at,
+                        session_expired,
+                        created_at: row.get(8)?,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    pub fn set_active_account(&self, account_id: &str) -> Result<()> {
+        self.db.with_conn_mut(|conn| {
+            let tx = conn.transaction()?;
+            tx.execute("UPDATE accounts SET is_active = 0", [])?;
+            let changed = tx.execute(
+                "UPDATE accounts SET is_active = 1, updated_at = ?1 WHERE id = ?2",
+                params![Utc::now().to_rfc3339(), account_id],
+            )?;
+            if changed == 0 {
+                return Err(LauncherError::NotFound("Account not found".into()));
+            }
+            tx.commit()?;
+            Ok(())
+        })
+    }
+
+    pub fn logout_account(&self, account_id: &str) -> Result<()> {
+        let uuid_opt: Option<String> = self.db.with_conn(|conn| {
+            let res = conn.query_row(
+                "SELECT uuid FROM accounts WHERE id = ?1",
+                params![account_id],
+                |r| r.get(0),
+            );
+            match res {
+                Ok(u) => Ok(Some(u)),
+                Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+                Err(e) => Err(e.into()),
+            }
+        })?;
+        if let Some(uuid) = uuid_opt {
+            let _ = self.secure_storage.delete_secret(&Self::cred_key(&uuid));
+        }
+        self.db.with_conn(|conn| {
+            conn.execute("DELETE FROM accounts WHERE id = ?1", params![account_id])?;
+            Ok(())
+        })
+    }
+
+    /// Starts official Microsoft OAuth 2.0 Device Code Flow.
+    pub async fn start_device_code_login(&self) -> Result<DeviceCodeChallenge> {
+        let client_id = self.get_client_id().ok_or_else(|| {
+            LauncherError::ConfigRequired(
+                "Microsoft OAuth Client ID is not configured. Register an Azure AD / Microsoft Entra desktop app with public client flows enabled and configure its Client ID in Accounts or via JABAZ_MS_CLIENT_ID.".into(),
+            )
+        })?;
+
+        let resp = self
+            .client
+            .post(MS_DEVICE_CODE_URL)
+            .form(&[("client_id", client_id.as_str()), ("scope", MS_SCOPE)])
+            .send()
+            .await?;
+
+        if !resp.status().is_success() {
+            let status = resp.status().as_u16();
+            return Err(LauncherError::Auth(format!(
+                "Microsoft OAuth device code request failed (HTTP {status}). Verify your Azure Client ID has public client flows enabled."
+            )));
+        }
+
+        let json: serde_json::Value = resp.json().await?;
+        let device_code = json["device_code"]
+            .as_str()
+            .ok_or_else(|| LauncherError::Auth("Missing device_code in response".into()))?
+            .to_string();
+        let user_code = json["user_code"]
+            .as_str()
+            .ok_or_else(|| LauncherError::Auth("Missing user_code in response".into()))?
+            .to_string();
+        let verification_uri = json["verification_uri"]
+            .as_str()
+            .unwrap_or("https://www.microsoft.com/link")
+            .to_string();
+        let expires_in = json["expires_in"].as_u64().unwrap_or(900);
+        let interval = json["interval"].as_u64().unwrap_or(5);
+        let message = json["message"]
+            .as_str()
+            .unwrap_or("Open the link and enter the code to sign in with Microsoft.")
+            .to_string();
+
+        Ok(DeviceCodeChallenge {
+            device_code,
+            user_code,
+            verification_uri,
+            expires_in,
+            interval,
+            message,
+        })
+    }
+
+    /// Polls Microsoft OAuth token endpoint until authorization succeeds, then completes
+    /// Xbox Live -> XSTS -> Minecraft Services -> Entitlement -> Profile chain.
+    pub async fn complete_device_code_login(
+        &self,
+        device_code: &str,
+        interval_secs: u64,
+    ) -> Result<AccountSummary> {
+        let client_id = self.get_client_id().ok_or_else(|| {
+            LauncherError::ConfigRequired("Microsoft OAuth Client ID is not configured.".into())
+        })?;
+        let poll_interval = std::time::Duration::from_secs(interval_secs.clamp(3, 15));
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(300);
+
+        let ms_token: MsTokenResponse = loop {
+            if tokio::time::Instant::now() >= deadline {
+                return Err(LauncherError::Auth("Microsoft sign-in timed out. Please try again.".into()));
+            }
+            let resp = self
+                .client
+                .post(MS_TOKEN_URL)
+                .form(&[
+                    ("client_id", client_id.as_str()),
+                    ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+                    ("device_code", device_code),
+                ])
+                .send()
+                .await?;
+
+            if resp.status().is_success() {
+                break resp.json::<MsTokenResponse>().await?;
+            }
+
+            let err_json: serde_json::Value = resp.json().await.unwrap_or_default();
+            match err_json["error"].as_str() {
+                Some("authorization_pending") => {
+                    tokio::time::sleep(poll_interval).await;
+                }
+                Some("slow_down") => {
+                    tokio::time::sleep(poll_interval + std::time::Duration::from_secs(5)).await;
+                }
+                Some("access_denied") => {
+                    return Err(LauncherError::Auth("Microsoft sign-in was declined by the user.".into()));
+                }
+                Some("expired_token") => {
+                    return Err(LauncherError::Auth("Device code expired. Please restart sign-in.".into()));
+                }
+                Some(code) => {
+                    return Err(LauncherError::Auth(format!("Microsoft OAuth error: {code}")));
+                }
+                None => {
+                    return Err(LauncherError::Auth("Unexpected error during Microsoft sign-in.".into()));
+                }
+            }
+        };
+
+        let refresh_token = ms_token.refresh_token.ok_or_else(|| {
+            LauncherError::Auth("Microsoft did not return a refresh token. Ensure offline_access scope is enabled.".into())
+        })?;
+
+        self.exchange_and_store_account(&ms_token.access_token, &refresh_token)
+            .await
+    }
+
+    async fn exchange_and_store_account(
+        &self,
+        ms_access_token: &str,
+        ms_refresh_token: &str,
+    ) -> Result<AccountSummary> {
+        // 1. Xbox Live authentication
+        let xbl_body = serde_json::json!({
+            "Properties": {
+                "AuthMethod": "RPS",
+                "SiteName": "user.auth.xboxlive.com",
+                "RpsTicket": format!("d={ms_access_token}")
+            },
+            "RelyingParty": "http://auth.xboxlive.com",
+            "TokenType": "JWT"
+        });
+        let xbl_resp = self
+            .client
+            .post(XBL_AUTH_URL)
+            .json(&xbl_body)
+            .send()
+            .await?;
+        if !xbl_resp.status().is_success() {
+            return Err(LauncherError::Auth(format!(
+                "Xbox Live authentication failed (HTTP {})",
+                xbl_resp.status().as_u16()
+            )));
+        }
+        let xbl: XboxAuthResponse = xbl_resp.json().await?;
+        let user_hash = xbl
+            .display_claims
+            .xui
+            .first()
+            .map(|c| c.uhs.clone())
+            .ok_or_else(|| LauncherError::Auth("Missing Xbox Live user hash (uhs)".into()))?;
+
+        // 2. XSTS authorization
+        let xsts_body = serde_json::json!({
+            "Properties": {
+                "SandboxId": "RETAIL",
+                "UserTokens": [xbl.token]
+            },
+            "RelyingParty": "rp://api.minecraftservices.com/",
+            "TokenType": "JWT"
+        });
+        let xsts_resp = self
+            .client
+            .post(XSTS_AUTH_URL)
+            .json(&xsts_body)
+            .send()
+            .await?;
+        if !xsts_resp.status().is_success() {
+            let err_json: serde_json::Value = xsts_resp.json().await.unwrap_or_default();
+            let xerr = err_json["XErr"].as_u64();
+            let message = match xerr {
+                Some(2148916233) => "This Microsoft account does not have an Xbox profile yet. Create one at xbox.com and retry.",
+                Some(2148916235) => "Xbox Live is not available in your region.",
+                Some(2148916236) | Some(2148916237) => "Account requires adult verification on Xbox.com.",
+                Some(2148916238) => "Child account must be added to a Microsoft Family before signing in.",
+                _ => "Xbox XSTS authorization failed.",
+            };
+            return Err(LauncherError::Auth(message.into()));
+        }
+        let xsts: XboxAuthResponse = xsts_resp.json().await?;
+
+        // 3. Minecraft Services login with Xbox token
+        let mc_body = serde_json::json!({
+            "identityToken": format!("XBL3.0 x={user_hash};{}", xsts.token)
+        });
+        let mc_resp = self
+            .client
+            .post(MC_LOGIN_URL)
+            .json(&mc_body)
+            .send()
+            .await?;
+        if !mc_resp.status().is_success() {
+            return Err(LauncherError::Auth(format!(
+                "Minecraft Services login failed (HTTP {})",
+                mc_resp.status().as_u16()
+            )));
+        }
+        let mc_login: McLoginResponse = mc_resp.json().await?;
+
+        // 4. Verify Minecraft Java Edition entitlement (NEVER bypass ownership check!)
+        let ent_resp = self
+            .client
+            .get(MC_ENTITLEMENTS_URL)
+            .bearer_auth(&mc_login.access_token)
+            .send()
+            .await?;
+        if !ent_resp.status().is_success() {
+            return Err(LauncherError::Auth("Failed to verify Minecraft game ownership entitlement.".into()));
+        }
+        let entitlements: McEntitlementsResponse = ent_resp.json().await?;
+        let owns_minecraft = entitlements.items.iter().any(|i| {
+            i.name == "product_minecraft" || i.name == "game_minecraft"
+        });
+        if !owns_minecraft {
+            return Err(LauncherError::Auth(
+                "This Microsoft account does not own Minecraft: Java Edition.".into(),
+            ));
+        }
+
+        // 5. Retrieve Minecraft profile (UUID, username, skin, cape)
+        let profile_resp = self
+            .client
+            .get(MC_PROFILE_URL)
+            .bearer_auth(&mc_login.access_token)
+            .send()
+            .await?;
+        if !profile_resp.status().is_success() {
+            return Err(LauncherError::Auth(
+                "Failed to load Minecraft profile. Ensure you have launched Minecraft at least once to set a gamer tag.".into(),
+            ));
+        }
+        let profile: McProfileResponse = profile_resp.json().await?;
+
+        let expires_at = (Utc::now() + Duration::seconds(mc_login.expires_in.max(60) - 60)).to_rfc3339();
+        let creds = StoredCredentials {
+            ms_refresh_token: ms_refresh_token.to_string(),
+            mc_access_token: mc_login.access_token,
+            expires_at: expires_at.clone(),
+        };
+        self.secure_storage
+            .set_secret(&Self::cred_key(&profile.id), &serde_json::to_string(&creds)?)?;
+
+        let skin_url = profile
+            .skins
+            .as_ref()
+            .and_then(|s| s.iter().find(|x| x.state.as_deref() == Some("ACTIVE")).or(s.first()))
+            .map(|s| s.url.clone());
+        let cape_url = profile
+            .capes
+            .as_ref()
+            .and_then(|c| c.iter().find(|x| x.state.as_deref() == Some("ACTIVE")).or(c.first()))
+            .map(|c| c.url.clone());
+
+        let now = Utc::now().to_rfc3339();
+        let account_id = Uuid::new_v4().to_string();
+
+        self.db.with_conn_mut(|conn| {
+            let tx = conn.transaction()?;
+            tx.execute("UPDATE accounts SET is_active = 0", [])?;
+            tx.execute(
+                "INSERT INTO accounts (id, uuid, username, skin_url, cape_url, is_active,
+                 entitlement_verified, expires_at, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 1, 1, ?6, ?7, ?7)
+                 ON CONFLICT(uuid) DO UPDATE SET
+                    username = excluded.username,
+                    skin_url = excluded.skin_url,
+                    cape_url = excluded.cape_url,
+                    is_active = 1,
+                    entitlement_verified = 1,
+                    expires_at = excluded.expires_at,
+                    updated_at = excluded.updated_at",
+                params![account_id, profile.id, profile.name, skin_url, cape_url, expires_at, now],
+            )?;
+            tx.commit()?;
+            Ok(())
+        })?;
+
+        self.list_accounts()?
+            .into_iter()
+            .find(|a| a.uuid == profile.id)
+            .ok_or_else(|| LauncherError::Internal("Account saved but could not be read back".into()))
+    }
+
+    /// Refreshes the active session using the stored refresh token.
+    pub async fn refresh_account(&self, account_id: &str) -> Result<AccountSummary> {
+        let client_id = self.get_client_id().ok_or_else(|| {
+            LauncherError::ConfigRequired("Microsoft OAuth Client ID is not configured.".into())
+        })?;
+        let uuid: String = self.db.with_conn(|conn| {
+            conn.query_row(
+                "SELECT uuid FROM accounts WHERE id = ?1",
+                params![account_id],
+                |r| r.get(0),
+            )
+            .map_err(|_| LauncherError::NotFound("Account not found".into()))
+        })?;
+
+        let raw = self
+            .secure_storage
+            .get_secret(&Self::cred_key(&uuid))?
+            .ok_or_else(|| LauncherError::Auth("No stored session credentials. Please sign in again.".into()))?;
+        let creds: StoredCredentials = serde_json::from_str(&raw)?;
+
+        let resp = self
+            .client
+            .post(MS_TOKEN_URL)
+            .form(&[
+                ("client_id", client_id.as_str()),
+                ("grant_type", "refresh_token"),
+                ("refresh_token", creds.ms_refresh_token.as_str()),
+                ("scope", MS_SCOPE),
+            ])
+            .send()
+            .await?;
+
+        if !resp.status().is_success() {
+            return Err(LauncherError::Auth("Session refresh failed. Please sign in again.".into()));
+        }
+        let ms_token: MsTokenResponse = resp.json().await?;
+        let new_refresh = ms_token.refresh_token.unwrap_or(creds.ms_refresh_token);
+        self.exchange_and_store_account(&ms_token.access_token, &new_refresh)
+            .await
+    }
+
+    /// Resolves a verified backend-only session for launching Minecraft.
+    /// Automatically refreshes expired tokens when possible.
+    pub async fn resolve_launch_session(&self) -> Result<LaunchAuthSession> {
+        let active = self
+            .list_accounts()?
+            .into_iter()
+            .find(|a| a.is_active)
+            .ok_or_else(|| {
+                LauncherError::Auth("No active Microsoft account. Sign in via Accounts before launching Minecraft.".into())
+            })?;
+
+        if !active.entitlement_verified {
+            return Err(LauncherError::Auth("Minecraft ownership has not been verified for the active account.".into()));
+        }
+
+        let summary = if active.session_expired {
+            self.refresh_account(&active.id).await?
+        } else {
+            active
+        };
+
+        let raw = self
+            .secure_storage
+            .get_secret(&Self::cred_key(&summary.uuid))?
+            .ok_or_else(|| LauncherError::Auth("Stored session token missing. Please sign in again.".into()))?;
+        let creds: StoredCredentials = serde_json::from_str(&raw)?;
+
+        Ok(LaunchAuthSession {
+            username: summary.username,
+            uuid: summary.uuid,
+            access_token: creds.mc_access_token,
+        })
+    }
+
+    fn cred_key(uuid: &str) -> String {
+        format!("mc_creds_{uuid}")
+    }
+}
