@@ -32,6 +32,7 @@ interface LauncherStore {
   gameLogs: { profile_id: string; stream: string; line: string }[];
   toasts: ToastItem[];
   sidebarCollapsed: boolean;
+  localPreviewSkin: string | null;
 
   bootstrap: () => Promise<void>;
   refreshProfiles: () => Promise<void>;
@@ -46,6 +47,7 @@ interface LauncherStore {
   appendGameLog: (entry: { profile_id: string; stream: string; line: string }) => void;
   clearGameLogs: () => void;
   setSidebarCollapsed: (c: boolean) => void;
+  setLocalPreviewSkin: (dataUrl: string | null) => void;
   pushToast: (toast: Omit<ToastItem, 'id'>) => void;
   dismissToast: (id: string) => void;
 }
@@ -65,6 +67,8 @@ export const useLauncherStore = create<LauncherStore>((set, get) => ({
   gameLogs: [],
   toasts: [],
   sidebarCollapsed: false,
+  localPreviewSkin:
+    typeof window !== 'undefined' ? window.localStorage.getItem('jabaz_preview_skin') : null,
 
   bootstrap: async () => {
     const desktop = isTauriRuntime();
@@ -158,6 +162,16 @@ export const useLauncherStore = create<LauncherStore>((set, get) => ({
     set((s) => ({ gameLogs: [...s.gameLogs.slice(-399), entry] })),
   clearGameLogs: () => set({ gameLogs: [] }),
   setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
+  setLocalPreviewSkin: (localPreviewSkin) => {
+    if (typeof window !== 'undefined') {
+      if (localPreviewSkin) {
+        window.localStorage.setItem('jabaz_preview_skin', localPreviewSkin);
+      } else {
+        window.localStorage.removeItem('jabaz_preview_skin');
+      }
+    }
+    set({ localPreviewSkin });
+  },
 
   pushToast: (toast) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;

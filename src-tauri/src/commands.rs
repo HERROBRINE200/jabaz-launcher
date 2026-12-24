@@ -94,6 +94,11 @@ pub async fn complete_microsoft_login(
 }
 
 #[tauri::command]
+pub fn cancel_microsoft_login(state: State<'_, AppState>) {
+    state.auth.cancel_login();
+}
+
+#[tauri::command]
 pub async fn refresh_account(
     state: State<'_, AppState>,
     account_id: String,

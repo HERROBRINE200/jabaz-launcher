@@ -1,5 +1,18 @@
 # Changelog — JABAZ Launcher
 
+## [1.1.0] — 3D Player Showcase, UI Overhaul & Microsoft Login UX Fix (2026-12-24)
+
+### Added
+- **Interactive 3D Minecraft Player (`MinecraftPlayer3D.tsx`)**: Pure-CSS 60fps 3D character viewer with UV-mapped 64×64 skins, drag-to-rotate 360°, auto-turntable toggle, `Idle` / `Walk` / `Wave` poses, animated flowing **JABAZ Obsidian Prism Cape**, illuminated obsidian pedestal, and built-in default **JABAZ Cyber Skin**.
+- **Supercharged Play Command Center (`PlayPage.tsx`)**: Large 3D player stage, shimmer `PLAY NOW` hero button, **4-point Pre-Launch Readiness Checklist** (Microsoft Account, Version, Java Compatibility, RAM), RAM heap gauge, instant-join server pills, utility action dock (Open Folder, Repair, Mods, Perf Lab, PvP HUD), and searchable/filterable Live Game Console with copy button.
+- **Upgraded Home Dashboard (`HomePage.tsx`)**: Live mini 3D player avatar preview, radial SVG telemetry rings (CPU / RAM / Disk), total playtime readout, and quick-launch feature dock.
+- **3D Cosmetic Studio (`CosmeticsPage.tsx`)**: Preview custom PNG skins (local preview only) and custom capes together on the live 3D player model.
+- **Microsoft Login Cancellation & Diagnostics (`authentication_manager.rs`, `AccountsPage.tsx`)**:
+  - Added `cancel_microsoft_login` IPC command with `CancellationToken` to immediately stop polling when modal closes.
+  - Decoded exact Microsoft OAuth error codes (`invalid_client`, `unauthorized_client`, `invalid_scope`, `access_denied`, `expired_token`) into clear Hinglish error messages.
+  - Implemented persistent `slow_down` interval backoff per RFC 8628.
+  - Added inline step-by-step **Azure Entra Client ID Setup Wizard** right inside `AccountsPage` with 1-click code copy button.
+
 ## [1.0.0] — Production Audit & Release Preparation (2026-12-24)
 
 ### Fixed

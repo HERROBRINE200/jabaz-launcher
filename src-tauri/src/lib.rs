@@ -33,6 +33,7 @@ pub fn run() {
             commands::set_ms_client_id,
             commands::start_microsoft_login,
             commands::complete_microsoft_login,
+            commands::cancel_microsoft_login,
             commands::refresh_account,
             commands::set_active_account,
             commands::logout_account,

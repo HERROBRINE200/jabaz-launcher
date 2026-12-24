@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
-import { Check, Info, Sparkles, Trash2, Upload } from 'lucide-react';
+import { Check, Info, RotateCcw, Sparkles, Trash2, Upload } from 'lucide-react';
 import capeObsidian from '@/assets/cape-obsidian.webp';
+import { MinecraftPlayer3D, type PlayerPose } from '@/components/player/MinecraftPlayer3D';
 import { GlassCard, PageHeader } from '@/components/ui/GlassPrimitives';
 import { useLauncherStore } from '@/store/useLauncherStore';
 import { api, extractErrorMessage, isTauriRuntime } from '@/lib/api';
@@ -9,10 +10,13 @@ import type { CosmeticItem } from '@/types';
 
 export function CosmeticsPage() {
   const accounts = useLauncherStore((s) => s.accounts);
+  const localPreviewSkin = useLauncherStore((s) => s.localPreviewSkin);
+  const setLocalPreviewSkin = useLauncherStore((s) => s.setLocalPreviewSkin);
   const pushToast = useLauncherStore((s) => s.pushToast);
 
   const activeAccount = accounts.find((a) => a.is_active) ?? null;
   const [items, setItems] = useState<CosmeticItem[]>([]);
+  const [pose, setPose] = useState<PlayerPose>('idle');
 
   async function load() {
     if (!isTauriRuntime()) return;
@@ -24,9 +28,11 @@ export function CosmeticsPage() {
   }, []);
 
   const equipped = items.find((i) => i.equipped) ?? items[0] ?? null;
-  const previewSrc =
-    equipped?.preview_data_url ??
-    (equipped?.preview_key === 'obsidian_prism' || !equipped ? capeObsidian : capeObsidian);
+  const capePreviewSrc = equipped?.preview_data_url ?? capeObsidian;
+  const skinSrc =
+    localPreviewSkin ??
+    activeAccount?.skin_url ??
+    (activeAccount ? `https://mc-heads.net/skin/${encodeURIComponent(activeAccount.username)}` : null);
 
   async function handleImportCape() {
     const picked = await open({
@@ -37,48 +43,96 @@ export function CosmeticsPage() {
     try {
       await api.importCustomCape(base, picked, activeAccount?.uuid);
       await load();
-      pushToast({ kind: 'success', title: 'Custom cape imported' });
+      pushToast({ kind: 'success', title: 'Custom cape import ho gaya!' });
     } catch (err) {
-      pushToast({ kind: 'error', title: 'Import failed', message: extractErrorMessage(err) });
+      pushToast({ kind: 'error', title: 'Import fail hua', message: extractErrorMessage(err) });
     }
+  }
+
+  function handleSkinUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/png')) {
+      pushToast({ kind: 'warning', title: 'Sirf PNG skin upload karo' });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setLocalPreviewSkin(reader.result);
+        pushToast({ kind: 'success', title: '3D Skin preview update ho gaya!' });
+      }
+    };
+    reader.readAsDataURL(file);
   }
 
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Cosmetic Studio"
-        subtitle="Preview capes and manage account cosmetics with clear visibility transparency."
+        title="3D Cosmetic Studio"
+        subtitle="Apna skin aur cape ek saath interactive 3D player model par preview karo."
         actions={
-          <button onClick={() => void handleImportCape()} className="btn-primary text-xs">
-            <Upload className="h-3.5 w-3.5" /> Import Custom Cape
-          </button>
+          <>
+            <label className="btn-secondary text-xs cursor-pointer">
+              <Upload className="h-3.5 w-3.5 text-cyan-300" /> Upload Skin PNG
+              <input type="file" accept="image/png" onChange={handleSkinUpload} className="hidden" />
+            </label>
+            {localPreviewSkin && (
+              <button
+                onClick={() => {
+                  setLocalPreviewSkin(null);
+                  pushToast({ kind: 'info', title: 'Default skin restore ho gaya' });
+                }}
+                className="btn-secondary text-xs"
+              >
+                <RotateCcw className="h-3.5 w-3.5" /> Reset Skin
+              </button>
+            )}
+            <button onClick={() => void handleImportCape()} className="btn-primary text-xs">
+              <Upload className="h-3.5 w-3.5" /> Import Custom Cape
+            </button>
+          </>
         }
       />
 
       <GlassCard className="flex items-start gap-3 border-cyan-400/20 p-4 text-xs text-slate-300">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-cyan-300" />
         <span>
-          Custom capes imported into Cosmetic Studio are <strong>local previews</strong> unless paired with an authorized cosmetic sync mod or official Mojang cape. JABAZ Launcher never claims a local cape is visible to other multiplayer players without server/client support.
+          Custom skins aur capes yahan <strong>local 3D launcher preview</strong> hain. Multiplayer servers par doosre players ko dikhne ke liye official Mojang skin/cape ya supported cosmetic sync mod zaroori hota hai.
         </span>
       </GlassCard>
 
       <div className="grid gap-5 lg:grid-cols-3">
-        {/* 3D tilt cape preview */}
-        <GlassCard elevated className="flex flex-col items-center justify-center gap-4 py-8">
-          <div className="glass-card-3d overflow-hidden rounded-2xl border border-white/15 bg-obsidian-950/70 p-3 shadow-2xl">
-            <img
-              src={previewSrc}
-              alt={equipped?.name ?? 'JABAZ Obsidian Prism Cape'}
-              className="h-72 w-48 rounded-xl object-cover"
-            />
+        {/* Live 3D Player + Cape Viewer */}
+        <GlassCard elevated className="flex flex-col items-center justify-between gap-4 py-6 min-h-[420px]">
+          <div className="flex rounded-xl border border-white/10 bg-obsidian-950/70 p-1">
+            {(['idle', 'walk', 'wave'] as const).map((p) => (
+              <button
+                key={p}
+                onClick={() => setPose(p)}
+                className={`rounded-lg px-3 py-1 text-[11px] font-medium capitalize ${
+                  pose === p ? 'bg-cyan-400/20 text-cyan-200' : 'text-slate-400'
+                }`}
+              >
+                {p}
+              </button>
+            ))}
           </div>
+
+          <MinecraftPlayer3D
+            skinUrl={skinSrc}
+            capeUrl={capePreviewSrc}
+            username={activeAccount?.username ?? 'Local Preview'}
+            pose={pose}
+            scale={1.0}
+            autoRotate
+          />
+
           <div className="text-center">
-            <p className="font-display text-base font-semibold text-slate-100">
+            <p className="font-display text-sm font-semibold text-slate-100">
               {equipped?.name ?? 'JABAZ Obsidian Prism Cape'}
             </p>
-            <p className="mt-0.5 text-xs text-slate-400">
-              Account: {activeAccount ? activeAccount.username : 'Not signed in'}
-            </p>
+            <p className="text-[11px] text-slate-400">Drag 3D player to inspect front & cape back</p>
           </div>
         </GlassCard>
 

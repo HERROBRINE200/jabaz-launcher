@@ -73,6 +73,7 @@ export const api = {
   startMicrosoftLogin: () => call<DeviceCodeChallenge>('start_microsoft_login'),
   completeMicrosoftLogin: (deviceCode: string, interval: number) =>
     call<AccountSummary>('complete_microsoft_login', { deviceCode, interval }),
+  cancelMicrosoftLogin: () => call<void>('cancel_microsoft_login'),
   refreshAccount: (accountId: string) => call<AccountSummary>('refresh_account', { accountId }),
   setActiveAccount: (accountId: string) => call<void>('set_active_account', { accountId }),
   logoutAccount: (accountId: string) => call<void>('logout_account', { accountId }),

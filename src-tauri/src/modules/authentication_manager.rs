@@ -126,6 +126,7 @@ pub struct AuthenticationManager {
     client: Client,
     db: Database,
     secure_storage: std::sync::Arc<SecureStorage>,
+    login_cancel: std::sync::Arc<std::sync::Mutex<Option<tokio_util::sync::CancellationToken>>>,
 }
 
 impl AuthenticationManager {
@@ -138,6 +139,16 @@ impl AuthenticationManager {
             client,
             db,
             secure_storage,
+            login_cancel: std::sync::Arc::new(std::sync::Mutex::new(None)),
+        }
+    }
+
+    /// Cancels any active Microsoft device-code polling flow immediately.
+    pub fn cancel_login(&self) {
+        if let Ok(mut guard) = self.login_cancel.lock() {
+            if let Some(tok) = guard.take() {
+                tok.cancel();
+            }
         }
     }
 
@@ -259,8 +270,16 @@ impl AuthenticationManager {
 
         if !resp.status().is_success() {
             let status = resp.status().as_u16();
+            let err_json: serde_json::Value = resp.json().await.unwrap_or_default();
+            let code = err_json["error"].as_str().unwrap_or("unknown_error");
+            let hint = match code {
+                "invalid_client" => "Azure Client ID galat hai ya exist nahi karta. Double-check GUID.",
+                "unauthorized_client" => "Azure App Registration mein 'Allow public client flows' ON karo aur 'Personal Microsoft accounts' enable karo.",
+                "invalid_scope" => "OAuth scope mismatch. Verify XboxLive.signin & offline_access are allowed.",
+                _ => "Verify your Azure Entra Client ID has 'Allow public client flows' enabled and supports Personal Microsoft accounts.",
+            };
             return Err(LauncherError::Auth(format!(
-                "Microsoft OAuth device code request failed (HTTP {status}). Verify your Azure Client ID has public client flows enabled."
+                "Microsoft OAuth start fail hua (HTTP {status}, {code}). {hint}"
             )));
         }
 
@@ -304,13 +323,25 @@ impl AuthenticationManager {
         let client_id = self.get_client_id().ok_or_else(|| {
             LauncherError::ConfigRequired("Microsoft OAuth Client ID is not configured.".into())
         })?;
-        let poll_interval = std::time::Duration::from_secs(interval_secs.clamp(3, 15));
+        // Replace any previous pending login token cleanly.
+        let token = tokio_util::sync::CancellationToken::new();
+        if let Ok(mut guard) = self.login_cancel.lock() {
+            if let Some(prev) = guard.take() {
+                prev.cancel();
+            }
+            *guard = Some(token.clone());
+        }
+
+        let mut poll_secs = interval_secs.clamp(3, 15);
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(300);
 
-        let ms_token: MsTokenResponse = loop {
+        let ms_token_res: Result<MsTokenResponse> = loop {
+            if token.is_cancelled() {
+                break Err(LauncherError::Cancelled);
+            }
             if tokio::time::Instant::now() >= deadline {
-                return Err(LauncherError::Auth(
-                    "Microsoft sign-in timed out. Please try again.".into(),
+                break Err(LauncherError::Auth(
+                    "Microsoft sign-in timed out (5 min). Dobara try karo.".into(),
                 ));
             }
             let resp = self
@@ -325,39 +356,56 @@ impl AuthenticationManager {
                 .await?;
 
             if resp.status().is_success() {
-                break resp.json::<MsTokenResponse>().await?;
+                break Ok(resp.json::<MsTokenResponse>().await?);
             }
 
             let err_json: serde_json::Value = resp.json().await.unwrap_or_default();
             match err_json["error"].as_str() {
                 Some("authorization_pending") => {
-                    tokio::time::sleep(poll_interval).await;
+                    tokio::select! {
+                        _ = token.cancelled() => break Err(LauncherError::Cancelled),
+                        _ = tokio::time::sleep(std::time::Duration::from_secs(poll_secs)) => {},
+                    }
                 }
                 Some("slow_down") => {
-                    tokio::time::sleep(poll_interval + std::time::Duration::from_secs(5)).await;
+                    poll_secs = (poll_secs + 5).min(30);
+                    tokio::select! {
+                        _ = token.cancelled() => break Err(LauncherError::Cancelled),
+                        _ = tokio::time::sleep(std::time::Duration::from_secs(poll_secs)) => {},
+                    }
                 }
                 Some("access_denied") => {
-                    return Err(LauncherError::Auth(
-                        "Microsoft sign-in was declined by the user.".into(),
+                    break Err(LauncherError::Auth(
+                        "Microsoft sign-in aapne decline kar diya.".into(),
                     ));
                 }
                 Some("expired_token") => {
-                    return Err(LauncherError::Auth(
-                        "Device code expired. Please restart sign-in.".into(),
+                    break Err(LauncherError::Auth(
+                        "Device code expire ho gaya. Naya code generate karo.".into(),
+                    ));
+                }
+                Some("invalid_client") | Some("unauthorized_client") => {
+                    break Err(LauncherError::Auth(
+                        "Azure Entra Client ID public client device-code flow ke liye configured nahi hai.".into(),
                     ));
                 }
                 Some(code) => {
-                    return Err(LauncherError::Auth(format!(
+                    break Err(LauncherError::Auth(format!(
                         "Microsoft OAuth error: {code}"
                     )));
                 }
                 None => {
-                    return Err(LauncherError::Auth(
+                    break Err(LauncherError::Auth(
                         "Unexpected error during Microsoft sign-in.".into(),
                     ));
                 }
             }
         };
+
+        if let Ok(mut guard) = self.login_cancel.lock() {
+            *guard = None;
+        }
+        let ms_token = ms_token_res?;
 
         let refresh_token = ms_token.refresh_token.ok_or_else(|| {
             LauncherError::Auth(
