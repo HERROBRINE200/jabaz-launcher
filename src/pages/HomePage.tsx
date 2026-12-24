@@ -146,7 +146,7 @@ export function HomePage() {
               <img src={jabazLogo} alt="JABAZ Launcher" className="h-12 w-12 rounded-2xl shadow-lg" />
               <div>
                 <p className="font-display text-lg font-bold tracking-tight text-slate-50">
-                  JABAZ Launcher <span className="ml-1 rounded-md bg-cyan-400/15 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-300">v1.1</span>
+                  JABAZ Launcher <span className="ml-1 rounded-md bg-cyan-400/15 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-300">v1.2</span>
                 </p>
                 <p className="text-xs text-slate-300">Your Minecraft. Your Rules. Your Ecosystem.</p>
               </div>

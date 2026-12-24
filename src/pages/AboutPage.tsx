@@ -44,7 +44,7 @@ export function AboutPage() {
           <img src={jabazLogo} alt="JABAZ Launcher" className="h-16 w-16 rounded-2xl shadow-xl" />
           <div>
             <h2 className="font-display text-2xl font-bold text-white">JABAZ Launcher</h2>
-            <p className="text-sm text-cyan-300">Version 1.1.0</p>
+            <p className="text-sm text-cyan-300">Version 1.2.0</p>
             <p className="mt-1 text-xs text-slate-400">
               Built with Tauri 2, Rust, SQLite, React, TypeScript, Tailwind CSS & Framer Motion.
             </p>

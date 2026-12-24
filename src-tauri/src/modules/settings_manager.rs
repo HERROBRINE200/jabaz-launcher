@@ -36,6 +36,24 @@ pub struct LauncherSettings {
     pub reduce_motion: bool,
     // Integrations
     pub update_manifest_url: String,
+    #[serde(default = "default_true")]
+    pub discord_rpc_enabled: bool,
+    #[serde(default)]
+    pub discord_rpc_app_id: String,
+    #[serde(default = "default_true")]
+    pub discord_rpc_show_profile: bool,
+    #[serde(default = "default_true")]
+    pub discord_rpc_show_idle: bool,
+    #[serde(default = "default_discord_asset")]
+    pub discord_rpc_large_image_key: String,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_discord_asset() -> String {
+    "jabaz_logo".into()
 }
 
 impl LauncherSettings {
@@ -64,6 +82,11 @@ impl LauncherSettings {
             animation_intensity: "full".into(),
             reduce_motion: false,
             update_manifest_url: String::new(),
+            discord_rpc_enabled: true,
+            discord_rpc_app_id: String::new(),
+            discord_rpc_show_profile: true,
+            discord_rpc_show_idle: true,
+            discord_rpc_large_image_key: "jabaz_logo".into(),
         }
     }
 }

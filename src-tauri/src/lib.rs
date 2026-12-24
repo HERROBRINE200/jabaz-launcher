@@ -135,6 +135,10 @@ pub fn run() {
             commands::set_update_public_key,
             commands::check_for_updates,
             commands::download_and_stage_update,
+            commands::get_discord_rpc_status,
+            commands::reconnect_discord_rpc,
+            commands::set_discord_activity,
+            commands::set_discord_idle,
         ])
         .run(tauri::generate_context!())
         .expect("error while running JABAZ Launcher");

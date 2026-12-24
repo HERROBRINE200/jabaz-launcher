@@ -3,6 +3,7 @@ use crate::modules::authentication_manager::AuthenticationManager;
 use crate::modules::cosmetic_manager::CosmeticManager;
 use crate::modules::crash_analyzer::CrashAnalyzer;
 use crate::modules::database::Database;
+use crate::modules::discord_rpc::{DiscordRpcConfig, DiscordRpcManager};
 use crate::modules::download_engine::DownloadEngine;
 use crate::modules::fabric_manager::FabricManager;
 use crate::modules::forge_manager::ForgeManager;
@@ -55,6 +56,7 @@ pub struct AppState {
     pub crashes: CrashAnalyzer,
     pub settings: SettingsManager,
     pub updater: UpdateManager,
+    pub discord_rpc: DiscordRpcManager,
 }
 
 impl AppState {
@@ -135,6 +137,18 @@ impl AppState {
         let media = MediaManager::new(profiles.clone(), paths.clone());
         let crashes = CrashAnalyzer::new(db.clone(), profiles.clone());
         let updater = UpdateManager::new(client, paths.updates.clone(), secure_storage.clone());
+        let discord_rpc = DiscordRpcManager::new();
+        let rpc_boot = discord_rpc.clone();
+        let rpc_cfg = DiscordRpcConfig {
+            enabled: initial_settings.discord_rpc_enabled,
+            app_id: initial_settings.discord_rpc_app_id.clone(),
+            show_profile: initial_settings.discord_rpc_show_profile,
+            show_idle: initial_settings.discord_rpc_show_idle,
+            large_image_key: initial_settings.discord_rpc_large_image_key.clone(),
+        };
+        std::thread::spawn(move || {
+            let _ = rpc_boot.configure(rpc_cfg);
+        });
 
         Ok(Self {
             paths,
@@ -162,6 +176,7 @@ impl AppState {
             crashes,
             settings,
             updater,
+            discord_rpc,
         })
     }
 }

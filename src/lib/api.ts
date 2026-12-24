@@ -6,6 +6,7 @@ import type {
   CrashReportItem,
   CreateProfileInput,
   DeviceCodeChallenge,
+  DiscordRpcStatus,
   DownloadTask,
   InstallationRecord,
   InstalledMod,
@@ -249,4 +250,11 @@ export const api = {
   checkForUpdates: () => call<UpdateCheckResult>('check_for_updates'),
   downloadAndStageUpdate: (manifest: SignedUpdateManifest) =>
     call<StagedUpdate>('download_and_stage_update', { manifest }),
+
+  // Discord Rich Presence
+  getDiscordRpcStatus: () => call<DiscordRpcStatus>('get_discord_rpc_status'),
+  reconnectDiscordRpc: () => call<DiscordRpcStatus>('reconnect_discord_rpc'),
+  setDiscordActivity: (details: string, activityState: string) =>
+    call<void>('set_discord_activity', { details, activityState }),
+  setDiscordIdle: () => call<void>('set_discord_idle'),
 };

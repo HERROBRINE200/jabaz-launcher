@@ -394,10 +394,13 @@ mod tests {
         let pub_hex = hex::encode(signing_key.verifying_key().to_bytes());
         mgr.set_public_key_hex(&pub_hex).unwrap();
 
+        let (cur_major, cur_minor, _) = parse_semver(env!("CARGO_PKG_VERSION"));
+        let newer_version = format!("{}.{}.0", cur_major, cur_minor + 1);
+
         let mut manifest = SignedUpdateManifest {
             format_version: 1,
             channel: "stable".into(),
-            version: "1.2.0".into(),
+            version: newer_version,
             published_at: "2026-12-24T00:00:00Z".into(),
             changelog: "Forge/NeoForge launch fixes".into(),
             artifact_name: "JABAZ-Launcher-Setup-x64.exe".into(),

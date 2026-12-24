@@ -2,6 +2,7 @@ pub mod authentication_manager;
 pub mod cosmetic_manager;
 pub mod crash_analyzer;
 pub mod database;
+pub mod discord_rpc;
 pub mod download_engine;
 pub mod fabric_manager;
 pub mod forge_manager;

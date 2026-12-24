@@ -452,6 +452,20 @@ export interface LauncherSettings {
   animation_intensity: string;
   reduce_motion: boolean;
   update_manifest_url: string;
+  discord_rpc_enabled: boolean;
+  discord_rpc_app_id: string;
+  discord_rpc_show_profile: boolean;
+  discord_rpc_show_idle: boolean;
+  discord_rpc_large_image_key: string;
+}
+
+export interface DiscordRpcStatus {
+  enabled: boolean;
+  app_id_configured: boolean;
+  connected: boolean;
+  current_details: string | null;
+  current_state: string | null;
+  last_error: string | null;
 }
 
 export interface SignedUpdateManifest {

@@ -6,7 +6,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { ToastStack } from '@/components/ui/GlassPrimitives';
 import { useLauncherStore } from '@/store/useLauncherStore';
-import { isTauriRuntime } from '@/lib/api';
+import { api, isTauriRuntime } from '@/lib/api';
 import heroBackdrop from '@/assets/hero-backdrop.webp';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -76,6 +76,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         'game:exited',
         (e) => {
           void refreshRunningSessions();
+          void api.setDiscordIdle().catch(() => {});
           if (e.payload.crashed) {
             void refreshCrashes();
             pushToast({
@@ -95,6 +96,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       for (const un of cleanups) un();
     };
   }, [bootstrap, setInstallBanner, appendGameLog, refreshDownloads, refreshRunningSessions, refreshCrashes, pushToast]);
+
+  // Update Discord Rich Presence idle activity as user navigates inside the launcher.
+  useEffect(() => {
+    if (!isTauriRuntime() || !settings?.discord_rpc_enabled || !settings.discord_rpc_show_idle) {
+      return;
+    }
+    const routeMap: Record<string, [string, string]> = {
+      '/home': ['In Launcher', 'Home Dashboard'],
+      '/play': ['Ready to Play', activeProfile ? `${activeProfile.name}` : 'JABAZ Launcher'],
+      '/mods': ['Browsing Mods', 'Modrinth & CurseForge'],
+      '/modpacks': ['Managing Modpacks', 'Custom & .mrpack'],
+      '/pvp-client': ['Customizing PvP HUD', 'JABAZ Client Studio'],
+      '/cosmetics': ['3D Cosmetic Studio', 'Customizing skin & cape'],
+      '/performance': ['Performance Lab', 'Tuning JVM & RAM'],
+      '/shaders': ['Browsing Shaders', 'Shader Manager'],
+      '/servers': ['Server Manager', 'Checking servers'],
+    };
+    const [details, st] = routeMap[location.pathname] ?? ['In Launcher', 'JABAZ Launcher'];
+    void api.setDiscordActivity(details, st).catch(() => {});
+  }, [location.pathname, settings?.discord_rpc_enabled, settings?.discord_rpc_show_idle, activeProfile?.name]);
 
   const showBgEffects = settings?.background_effects !== false;
 

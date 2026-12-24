@@ -183,10 +183,18 @@ pub async fn launch_profile(
     quick_connect: Option<String>,
 ) -> Result<ActiveGameSession> {
     let profile = state.profiles.get_profile(&profile_id)?;
-    state
+    let session = state
         .minecraft
         .launch_profile(&profile, &state.auth, quick_connect, Some(&app))
-        .await
+        .await?;
+    let rpc = state.discord_rpc.clone();
+    let pname = profile.name.clone();
+    let mc_ver = profile.minecraft_version.clone();
+    let loader = profile.loader.clone();
+    std::thread::spawn(move || {
+        rpc.set_playing(&pname, &mc_ver, &loader);
+    });
+    Ok(session)
 }
 
 #[tauri::command]
@@ -792,7 +800,43 @@ pub fn save_settings(
     state
         .downloader
         .set_max_concurrent(settings.max_concurrent_downloads);
-    state.settings.save(&settings)
+    let saved = state.settings.save(&settings)?;
+    let _ = state
+        .discord_rpc
+        .configure(crate::modules::discord_rpc::DiscordRpcConfig {
+            enabled: saved.discord_rpc_enabled,
+            app_id: saved.discord_rpc_app_id.clone(),
+            show_profile: saved.discord_rpc_show_profile,
+            show_idle: saved.discord_rpc_show_idle,
+            large_image_key: saved.discord_rpc_large_image_key.clone(),
+        });
+    Ok(saved)
+}
+
+#[tauri::command]
+pub fn get_discord_rpc_status(
+    state: State<'_, AppState>,
+) -> crate::modules::discord_rpc::DiscordRpcStatus {
+    state.discord_rpc.status()
+}
+
+#[tauri::command]
+pub fn reconnect_discord_rpc(
+    state: State<'_, AppState>,
+) -> crate::modules::discord_rpc::DiscordRpcStatus {
+    state.discord_rpc.reconnect_and_sync()
+}
+
+#[tauri::command]
+pub fn set_discord_activity(state: State<'_, AppState>, details: String, activity_state: String) {
+    state
+        .discord_rpc
+        .set_launcher_activity(&details, &activity_state);
+}
+
+#[tauri::command]
+pub fn set_discord_idle(state: State<'_, AppState>) {
+    state.discord_rpc.set_idle_after_game();
 }
 
 #[tauri::command]

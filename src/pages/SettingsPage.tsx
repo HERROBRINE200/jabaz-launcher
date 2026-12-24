@@ -1,10 +1,22 @@
 import { useEffect, useState } from 'react';
-import { Archive, FolderOpen, KeyRound, RotateCcw, Save, Trash2 } from 'lucide-react';
+import {
+  Archive,
+  ExternalLink,
+  FolderOpen,
+  Gamepad2,
+  KeyRound,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Trash2,
+} from 'lucide-react';
+import { openUrl } from '@tauri-apps/plugin-opener';
+import jabazLogo from '@/assets/jabaz-logo.png';
 import { GlassCard, PageHeader } from '@/components/ui/GlassPrimitives';
 import { useLauncherStore } from '@/store/useLauncherStore';
 import { api, extractErrorMessage, isTauriRuntime } from '@/lib/api';
 import { formatBytes } from '@/lib/format';
-import type { LauncherSettings, StorageSummary } from '@/types';
+import type { DiscordRpcStatus, LauncherSettings, StorageSummary } from '@/types';
 
 const FALLBACK_SETTINGS: LauncherSettings = {
   theme: 'dark-glass',
@@ -30,18 +42,33 @@ const FALLBACK_SETTINGS: LauncherSettings = {
   animation_intensity: 'full',
   reduce_motion: false,
   update_manifest_url: '',
+  discord_rpc_enabled: true,
+  discord_rpc_app_id: '',
+  discord_rpc_show_profile: true,
+  discord_rpc_show_idle: true,
+  discord_rpc_large_image_key: 'jabaz_logo',
 };
+
+type SettingsTab = 'general' | 'launcher' | 'game' | 'discord' | 'appearance' | 'advanced';
 
 export function SettingsPage() {
   const stored = useLauncherStore((s) => s.settings);
   const setStored = useLauncherStore((s) => s.setSettings);
+  const profiles = useLauncherStore((s) => s.profiles);
+  const selectedProfileId = useLauncherStore((s) => s.selectedProfileId);
   const pushToast = useLauncherStore((s) => s.pushToast);
 
-  const [tab, setTab] = useState<'general' | 'launcher' | 'game' | 'appearance' | 'advanced'>('general');
+  const [tab, setTab] = useState<SettingsTab>('general');
   const [draft, setDraft] = useState<LauncherSettings>(stored ?? FALLBACK_SETTINGS);
   const [storage, setStorage] = useState<StorageSummary | null>(null);
   const [hasCfKey, setHasCfKey] = useState(false);
   const [cfKeyInput, setCfKeyInput] = useState('');
+  const [rpcStatus, setRpcStatus] = useState<DiscordRpcStatus | null>(null);
+  const [rpcBusy, setRpcBusy] = useState(false);
+  const [previewMode, setPreviewMode] = useState<'playing' | 'idle'>('playing');
+
+  const activeProfile =
+    profiles.find((p) => p.id === selectedProfileId) ?? profiles.find((p) => p.is_default) ?? profiles[0] ?? null;
 
   useEffect(() => {
     if (stored) setDraft(stored);
@@ -51,28 +78,87 @@ export function SettingsPage() {
     if (!isTauriRuntime()) return;
     api.getStorageSummary().then(setStorage).catch(() => {});
     api.hasCurseforgeApiKey().then(setHasCfKey).catch(() => {});
+    api.getDiscordRpcStatus().then(setRpcStatus).catch(() => {});
   }, []);
 
   async function save() {
     if (!isTauriRuntime()) {
       setStored(draft);
-      pushToast({ kind: 'info', title: 'Appearance preview applied' });
+      pushToast({ kind: 'info', title: 'Settings preview applied' });
       return;
     }
     try {
       const saved = await api.saveSettings(draft);
       setStored(saved);
+      api.getDiscordRpcStatus().then(setRpcStatus).catch(() => {});
       pushToast({ kind: 'success', title: 'Settings saved' });
     } catch (err) {
       pushToast({ kind: 'error', title: 'Save failed', message: extractErrorMessage(err) });
     }
   }
 
+  async function reconnectDiscord() {
+    if (!isTauriRuntime()) {
+      pushToast({ kind: 'info', title: 'Discord RPC desktop runtime mein connect hota hai.' });
+      return;
+    }
+    setRpcBusy(true);
+    try {
+      const saved = await api.saveSettings(draft);
+      setStored(saved);
+      const nextStatus = await api.reconnectDiscordRpc();
+      setRpcStatus(nextStatus);
+      if (nextStatus.connected) {
+        pushToast({ kind: 'success', title: 'Discord RPC connected!' });
+      } else if (!nextStatus.enabled) {
+        pushToast({ kind: 'info', title: 'Discord RPC disabled hai.' });
+      } else if (!nextStatus.app_id_configured) {
+        pushToast({
+          kind: 'warning',
+          title: 'Application ID required',
+          message: 'Pehle Discord Developer Portal se Application ID daalein.',
+        });
+      } else {
+        pushToast({
+          kind: 'warning',
+          title: 'Discord connect nahi hua',
+          message: nextStatus.last_error ?? 'Check karein ki Discord desktop app open hai.',
+        });
+      }
+    } catch (err) {
+      pushToast({ kind: 'error', title: 'Discord RPC error', message: extractErrorMessage(err) });
+    } finally {
+      setRpcBusy(false);
+    }
+  }
+
+  const tabs: { id: SettingsTab; label: string }[] = [
+    { id: 'general', label: 'General' },
+    { id: 'launcher', label: 'Launcher' },
+    { id: 'game', label: 'Game' },
+    { id: 'discord', label: 'Discord RPC' },
+    { id: 'appearance', label: 'Appearance' },
+    { id: 'advanced', label: 'Advanced' },
+  ];
+
+  const previewTitle =
+    previewMode === 'playing'
+      ? draft.discord_rpc_show_profile
+        ? `Playing ${activeProfile?.name ?? 'Survival Plus'}`
+        : 'Playing Minecraft'
+      : 'In Launcher';
+  const previewSubtitle =
+    previewMode === 'playing'
+      ? draft.discord_rpc_show_profile
+        ? `Minecraft ${activeProfile?.minecraft_version ?? '1.21.4'} (${activeProfile?.loader ?? 'fabric'})`
+        : 'Via JABAZ Launcher'
+      : 'Ready to play';
+
   return (
     <div className="space-y-5">
       <PageHeader
         title="Settings"
-        subtitle="Configure launcher defaults, appearance, integrations, storage cache, and database backups."
+        subtitle="Configure launcher defaults, Discord Rich Presence, appearance, integrations, storage cache, and database backups."
         actions={
           <button onClick={() => void save()} className="btn-primary text-xs">
             <Save className="h-3.5 w-3.5" /> Save Settings
@@ -81,15 +167,15 @@ export function SettingsPage() {
       />
 
       <div className="flex flex-wrap gap-1.5 rounded-2xl border border-white/10 bg-white/[0.03] p-1.5 w-fit">
-        {(['general', 'launcher', 'game', 'appearance', 'advanced'] as const).map((t) => (
+        {tabs.map((t) => (
           <button
-            key={t}
-            onClick={() => setTab(t)}
-            className={`rounded-xl px-4 py-1.5 text-xs font-medium capitalize transition ${
-              tab === t ? 'bg-cyan-400/20 text-cyan-200' : 'text-slate-400 hover:text-slate-200'
+            key={t.id}
+            onClick={() => setTab(t.id)}
+            className={`rounded-xl px-4 py-1.5 text-xs font-medium transition ${
+              tab === t.id ? 'bg-cyan-400/20 text-cyan-200' : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            {t}
+            {t.label}
           </button>
         ))}
       </div>
@@ -268,6 +354,219 @@ export function SettingsPage() {
             />
           </div>
         </GlassCard>
+      )}
+
+      {tab === 'discord' && (
+        <div className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr] text-xs">
+          <GlassCard className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Gamepad2 className="h-4 w-4 text-indigo-300" />
+                <h3 className="font-display text-sm font-semibold text-slate-100">
+                  Discord Rich Presence (RPC)
+                </h3>
+              </div>
+              <span
+                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+                  rpcStatus?.connected
+                    ? 'border-emerald-400/40 bg-emerald-400/15 text-emerald-200'
+                    : !draft.discord_rpc_enabled
+                      ? 'border-slate-500/40 bg-slate-500/15 text-slate-300'
+                      : !draft.discord_rpc_app_id.trim()
+                        ? 'border-amber-400/40 bg-amber-400/15 text-amber-200'
+                        : 'border-rose-400/40 bg-rose-400/15 text-rose-200'
+                }`}
+              >
+                {rpcStatus?.connected
+                  ? 'Connected'
+                  : !draft.discord_rpc_enabled
+                    ? 'Disabled'
+                    : !draft.discord_rpc_app_id.trim()
+                      ? 'App ID Missing'
+                      : 'Discord Not Running'}
+              </span>
+            </div>
+
+            <div className="space-y-2.5">
+              <label className="flex items-center gap-2.5 text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={draft.discord_rpc_enabled}
+                  onChange={(e) => setDraft({ ...draft, discord_rpc_enabled: e.target.checked })}
+                />
+                Enable Discord Rich Presence (show status on Discord)
+              </label>
+              <label className="flex items-center gap-2.5 text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={draft.discord_rpc_show_profile}
+                  onChange={(e) => setDraft({ ...draft, discord_rpc_show_profile: e.target.checked })}
+                />
+                Show active profile name, Minecraft version &amp; loader while playing
+              </label>
+              <label className="flex items-center gap-2.5 text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={draft.discord_rpc_show_idle}
+                  onChange={(e) => setDraft({ ...draft, discord_rpc_show_idle: e.target.checked })}
+                />
+                Show launcher activity when idle (before starting game)
+              </label>
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-2 pt-1">
+              <div>
+                <label className="mb-1 block text-slate-300">Discord Application ID</label>
+                <input
+                  value={draft.discord_rpc_app_id}
+                  onChange={(e) => setDraft({ ...draft, discord_rpc_app_id: e.target.value })}
+                  placeholder="e.g. 1234567890123456789"
+                  className="input-glass font-mono text-xs"
+                />
+                <p className="mt-1 text-[11px] text-slate-400">
+                  Numeric Snowflake ID (15–22 digits) from your Discord Developer app.
+                </p>
+              </div>
+              <div>
+                <label className="mb-1 block text-slate-300">Large Image Asset Key</label>
+                <input
+                  value={draft.discord_rpc_large_image_key}
+                  onChange={(e) => setDraft({ ...draft, discord_rpc_large_image_key: e.target.value })}
+                  placeholder="jabaz_logo"
+                  className="input-glass font-mono text-xs"
+                />
+                <p className="mt-1 text-[11px] text-slate-400">
+                  Rich Presence Art Asset ka exact name (default: <code>jabaz_logo</code>).
+                </p>
+              </div>
+            </div>
+
+            {rpcStatus?.last_error && (
+              <div className="rounded-xl border border-amber-400/25 bg-amber-400/10 px-3 py-2 text-[11px] text-amber-200">
+                {rpcStatus.last_error}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                onClick={() => void reconnectDiscord()}
+                disabled={rpcBusy}
+                className="btn-secondary text-xs disabled:opacity-60"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${rpcBusy ? 'animate-spin' : ''}`} />
+                {rpcBusy ? 'Connecting...' : 'Save & Reconnect'}
+              </button>
+              <button
+                onClick={() =>
+                  void openUrl('https://discord.com/developers/applications').catch(() => {})
+                }
+                className="btn-secondary text-xs"
+              >
+                <ExternalLink className="h-3.5 w-3.5" /> Open Discord Developer Portal
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-1.5 text-[11px] text-slate-300">
+              <p className="font-semibold text-slate-100">1-Minute Setup Guide:</p>
+              <ol className="list-decimal list-inside space-y-1 text-slate-400">
+                <li>
+                  <span className="text-slate-200">Discord Developer Portal</span> kholein aur{' '}
+                  <span className="text-slate-200">New Application</span> banayein — naam rakhein{' '}
+                  <code className="text-cyan-200">JABAZ Launcher</code>.
+                </li>
+                <li>
+                  <span className="text-slate-200">General Information</span> se{' '}
+                  <span className="text-slate-200">Application ID</span> copy karke upar paste karein.
+                </li>
+                <li>
+                  <span className="text-slate-200">Rich Presence &rarr; Art Assets</span> mein apna icon
+                  upload karein aur naam rakhein <code className="text-cyan-200">jabaz_logo</code>, phir{' '}
+                  <span className="text-slate-200">Save &amp; Reconnect</span> dabayein.
+                </li>
+              </ol>
+            </div>
+          </GlassCard>
+
+          <GlassCard className="space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-display text-sm font-semibold text-slate-100">
+                Live Discord Card Preview
+              </h3>
+              <div className="flex rounded-lg border border-white/10 bg-white/[0.03] p-0.5 text-[11px]">
+                <button
+                  onClick={() => setPreviewMode('playing')}
+                  className={`rounded-md px-2.5 py-1 transition ${
+                    previewMode === 'playing'
+                      ? 'bg-cyan-400/20 text-cyan-200'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Playing
+                </button>
+                <button
+                  onClick={() => setPreviewMode('idle')}
+                  className={`rounded-md px-2.5 py-1 transition ${
+                    previewMode === 'idle'
+                      ? 'bg-cyan-400/20 text-cyan-200'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Idle
+                </button>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-[#2f3136] bg-[#1e1f22] p-4 shadow-2xl space-y-3">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#b5bac1]">
+                Playing a Game
+              </p>
+              <div className="flex items-center gap-3.5">
+                <div className="relative h-16 w-16 shrink-0 rounded-xl bg-[#2b2d31] p-1.5 ring-1 ring-white/10">
+                  <img
+                    src={jabazLogo}
+                    alt="JABAZ Launcher"
+                    className="h-full w-full rounded-lg object-cover"
+                  />
+                </div>
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <p className="truncate text-sm font-semibold text-white">JABAZ Launcher</p>
+                  <p className="truncate text-xs text-[#dbdee1]">{previewTitle}</p>
+                  <p className="truncate text-[11px] text-[#b5bac1]">{previewSubtitle}</p>
+                  <div className="flex items-center gap-1.5 pt-0.5 text-[11px] font-mono text-[#23a559]">
+                    <Gamepad2 className="h-3.5 w-3.5" />
+                    <span>01:34 elapsed</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-white/10 bg-[#1e1f22]/70 px-3 py-2.5 flex items-center justify-between">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="h-7 w-7 rounded-full bg-gradient-to-br from-cyan-400 to-violet-500 flex items-center justify-center text-[11px] font-bold text-slate-950">
+                  J
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate text-xs font-medium text-white">YourName</span>
+                    <img
+                      src={jabazLogo}
+                      alt="JABAZ badge"
+                      className="h-3.5 w-3.5 rounded-sm object-cover ring-1 ring-white/15"
+                    />
+                  </div>
+                  <p className="truncate text-[10px] text-[#b5bac1]">{previewTitle}</p>
+                </div>
+              </div>
+              <span className="h-2.5 w-2.5 rounded-full bg-[#23a559]" />
+            </div>
+
+            <p className="text-[11px] text-slate-400">
+              Preview only — real Discord icon &amp; title aapke Developer Portal Application ID se
+              pick hote hain. Game close hone par status automatically <span className="text-slate-200">In Launcher</span>{' '}
+              ya hidden ho jata hai.
+            </p>
+          </GlassCard>
+        </div>
       )}
 
       {tab === 'appearance' && (

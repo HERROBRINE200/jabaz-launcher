@@ -1,5 +1,18 @@
 # Changelog — JABAZ Launcher
 
+## [1.2.0] — Native Discord Rich Presence (RPC) (2026-12-24)
+
+### Added
+- **Native Rust Discord Rich Presence (`discord_rpc.rs`)**: Zero-dependency cross-platform Discord IPC client supporting **Windows Named Pipes** (`\\.\pipe\discord-ipc-0..9`) and **Unix sockets** (`discord-ipc-0..9`).
+- **Live Activity Switching**:
+  - Automatically displays launcher activity (`In Launcher`, `Browsing Mods`, `Customizing PvP HUD`, `3D Cosmetic Studio`, etc.) while open.
+  - Automatically switches to **`Playing <Profile Name>`** / **`Minecraft <version> (<loader>)`** with a live elapsed timer when Minecraft launches, and resets back to idle when the game closes.
+- **Settings → Discord RPC Tab**:
+  - Live **Discord Profile Card Preview** showing icon, `JABAZ Launcher`, profile status, and elapsed timer.
+  - Toggles for enabling RPC, showing active profile/version, and showing idle launcher status.
+  - Inline 3-step Discord Developer Portal setup guide (Application ID + `jabaz_logo` image asset upload), plus **`Reconnect & Test`** button and live connection status indicator.
+- **Backwards-compatible Settings**: All new `discord_rpc_*` fields use `#[serde(default)]` so existing `v1.0.0` / `v1.1.0` SQLite settings upgrade without data loss.
+
 ## [1.1.0] — 3D Player Showcase, UI Overhaul & Microsoft Login UX Fix (2026-12-24)
 
 ### Added
