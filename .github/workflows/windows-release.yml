@@ -74,7 +74,6 @@ jobs:
           if (-not (Test-Path $portableExe)) { throw "Portable executable not found at $portableExe" }
           Copy-Item $portableExe "release/windows/JABAZ-Launcher-Portable-x64.exe"
 
-          # Generate SHA-256 checksums for verification
           Get-FileHash "release/windows/*.exe" -Algorithm SHA256 |
             ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
             Out-File -Encoding ascii "release/windows/SHA256SUMS.txt"
@@ -90,3 +89,26 @@ jobs:
             release/windows/JABAZ-Launcher-Portable-x64.exe
             release/windows/SHA256SUMS.txt
           if-no-files-found: error
+
+      - name: Publish GitHub Release with direct EXE download links
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag `
+              "release/windows/JABAZ-Launcher-Setup-x64.exe" `
+              "release/windows/JABAZ-Launcher-Portable-x64.exe" `
+              "release/windows/SHA256SUMS.txt" `
+              --clobber
+          } else {
+            gh release create $tag `
+              "release/windows/JABAZ-Launcher-Setup-x64.exe" `
+              "release/windows/JABAZ-Launcher-Portable-x64.exe" `
+              "release/windows/SHA256SUMS.txt" `
+              --title "JABAZ Launcher $tag (Windows x64)" `
+              --notes "Official Windows 10/11 x64 build of JABAZ Launcher built via GitHub Actions MSVC + WebView2. Includes NSIS Setup Installer, Portable EXE, and SHA256SUMS.txt."
+          }
