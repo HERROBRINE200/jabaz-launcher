@@ -1,2 +1,2 @@
-6cd08e5e9a1b0c9e72446c5bf72f69fc1404766ece67b2593dff9bf2179bd487  JABAZ Launcher V1 Setup.exe
-a4110056e538547806ec86f448ce404ae39fc744de58be8ba33a6477bf8c18f6  JABAZ Launcher V1.exe
+22fd898eb84bab4d033c5e482c1c2547368aa314fc291148aabee2643bd1d2b7  JABAZ Client Setup.exe
+aea93f4cc4a1a6e821109a7d508e44ca5d4ccf746a25c9ec4b1fb3d4bfd3a7a7  JABAZ Client.exe
