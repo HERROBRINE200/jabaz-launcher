@@ -231,6 +231,14 @@ impl DiscordRpcManager {
         }
     }
 
+    pub fn try_background_reconnect(&self) {
+        if let Ok(mut guard) = self.inner.lock() {
+            if guard.config.enabled && !guard.config.app_id.is_empty() && guard.conn.is_none() {
+                let _ = Self::sync_presence_locked(&mut guard);
+            }
+        }
+    }
+
     fn status_from_locked(guard: &RpcInner) -> DiscordRpcStatus {
         let (details, state) = match &guard.mode {
             PresenceMode::Idle { details, state, .. } => {
@@ -242,8 +250,8 @@ impl DiscordRpcManager {
                 loader,
                 ..
             } => (
-                Some(format!("Playing {profile_name}")),
-                Some(format!("Minecraft {mc_version} ({loader})")),
+                Some(format!("Playing Minecraft {mc_version}")),
+                Some(format!("{profile_name} ({loader})")),
             ),
             PresenceMode::Hidden => (None, None),
         };
@@ -277,6 +285,7 @@ impl DiscordRpcManager {
         }
         let app_id = guard.config.app_id.clone();
         if app_id.is_empty() {
+            guard.last_error = None;
             return Err(LauncherError::ConfigRequired(
                 "Discord Application ID set nahi hai.".into(),
             ));
@@ -293,8 +302,12 @@ impl DiscordRpcManager {
             guard.last_error = Some(msg.clone());
             return Err(LauncherError::Io(msg));
         }
-        // Best-effort read of handshake response frame.
-        let _ = read_packet(&mut *stream);
+        // Only perform best-effort read on Unix sockets where read timeout is enforced;
+        // Windows synchronous named pipe handles can stall indefinitely on read_exact.
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = read_packet(&mut *stream);
+        }
         guard.conn = Some(stream);
         guard.last_error = None;
         Ok(())
@@ -317,7 +330,6 @@ impl DiscordRpcManager {
             guard.last_error = Some(msg.clone());
             return Err(LauncherError::Io(msg));
         }
-        let _ = read_packet(&mut **stream);
         guard.last_error = None;
         Ok(())
     }
@@ -340,12 +352,13 @@ fn build_activity_payload(
                 serde_json::Value::Null
             } else {
                 serde_json::json!({
+                    "type": 0,
                     "details": details,
                     "state": state,
                     "timestamps": { "start": started_at },
                     "assets": {
                         "large_image": cfg.large_image_key,
-                        "large_text": "JABAZ Launcher"
+                        "large_text": "JABAZ Launcher V1"
                     }
                 })
             }
@@ -357,22 +370,23 @@ fn build_activity_payload(
             started_at,
         } => {
             let details = if cfg.show_profile {
-                format!("Playing {profile_name}")
+                format!("Playing Minecraft {mc_version}")
             } else {
                 "Playing Minecraft".into()
             };
             let state = if cfg.show_profile {
-                format!("Minecraft {mc_version} ({loader})")
+                format!("{profile_name} ({loader})")
             } else {
-                "Via JABAZ Launcher".into()
+                "Via JABAZ Launcher V1".into()
             };
             serde_json::json!({
+                "type": 0,
                 "details": details,
                 "state": state,
                 "timestamps": { "start": started_at },
                 "assets": {
                     "large_image": cfg.large_image_key,
-                    "large_text": "JABAZ Launcher"
+                    "large_text": "JABAZ Launcher V1"
                 }
             })
         }
@@ -403,6 +417,7 @@ fn write_packet(writer: &mut dyn Write, opcode: u32, json_payload: &str) -> std:
     writer.flush()
 }
 
+#[cfg(not(target_os = "windows"))]
 fn read_packet(reader: &mut dyn Read) -> std::io::Result<(u32, String)> {
     let mut header = [0u8; 8];
     reader.read_exact(&mut header)?;
@@ -428,7 +443,7 @@ fn connect_discord_ipc() -> std::result::Result<Box<dyn IpcTransport>, String> {
             return Ok(Box::new(file));
         }
     }
-    Err("Discord desktop app running nahi mila (Windows pipe not found).".into())
+    Err("Discord desktop app running nahi mila (Discord open karo).".into())
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -443,13 +458,13 @@ fn connect_discord_ipc() -> std::result::Result<Box<dyn IpcTransport>, String> {
         for i in 0..10 {
             let sock = format!("{base}/discord-ipc-{i}");
             if let Ok(stream) = UnixStream::connect(&sock) {
-                let _ = stream.set_read_timeout(Some(std::time::Duration::from_millis(800)));
-                let _ = stream.set_write_timeout(Some(std::time::Duration::from_millis(800)));
+                let _ = stream.set_read_timeout(Some(std::time::Duration::from_millis(300)));
+                let _ = stream.set_write_timeout(Some(std::time::Duration::from_millis(400)));
                 return Ok(Box::new(stream));
             }
         }
     }
-    Err("Discord desktop app running nahi mila (Unix socket not found).".into())
+    Err("Discord desktop app running nahi mila (Discord open karo).".into())
 }
 
 #[cfg(test)]
@@ -484,13 +499,14 @@ mod tests {
         };
         let payload = build_activity_payload(4242, &play_mode, &cfg, "nonce-1");
         assert_eq!(payload["cmd"], "SET_ACTIVITY");
+        assert_eq!(payload["args"]["activity"]["type"], 0);
         assert_eq!(
             payload["args"]["activity"]["details"],
-            "Playing Basic Stream Pack"
+            "Playing Minecraft 1.21.4"
         );
         assert_eq!(
             payload["args"]["activity"]["state"],
-            "Minecraft 1.21.4 (fabric)"
+            "Basic Stream Pack (fabric)"
         );
         assert_eq!(
             payload["args"]["activity"]["timestamps"]["start"],
@@ -505,6 +521,9 @@ mod tests {
         assert!(!status.connected);
         rpc.set_playing("Test", "1.21.4", "fabric");
         let after = rpc.status();
-        assert_eq!(after.current_details.as_deref(), Some("Playing Test"));
+        assert_eq!(
+            after.current_details.as_deref(),
+            Some("Playing Minecraft 1.21.4")
+        );
     }
 }

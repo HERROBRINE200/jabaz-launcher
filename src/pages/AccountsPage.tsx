@@ -105,11 +105,37 @@ export function AccountsPage() {
     pushToast({ kind: 'info', title: 'Microsoft login cancel ho gaya' });
   }
 
+  const [offlineName, setOfflineName] = useState('');
+  const [creatingOffline, setCreatingOffline] = useState(false);
+
+  async function handleCreateOffline(e: React.FormEvent) {
+    e.preventDefault();
+    if (!offlineName.trim()) return;
+    setCreatingOffline(true);
+    setLastError(null);
+    try {
+      const acc = await api.createOfflineAccount(offlineName.trim());
+      await refreshAccounts();
+      setOfflineName('');
+      pushToast({
+        kind: 'success',
+        title: `${acc.username} ready!`,
+        message: 'Ab aap Play daba kar Minecraft launch kar sakte ho.',
+      });
+    } catch (err) {
+      const msg = extractErrorMessage(err);
+      setLastError(msg);
+      pushToast({ kind: 'error', title: 'Offline account error', message: msg });
+    } finally {
+      setCreatingOffline(false);
+    }
+  }
+
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Accounts & Authentication"
-        subtitle="Official Microsoft OAuth → Xbox Live → XSTS → Minecraft Services sign-in with encrypted OS credential storage."
+        title="Accounts & Player Profiles"
+        subtitle="Play immediately with a Local Player (Singleplayer/LAN) or sign in with your official Microsoft account for online servers."
         actions={
           <button
             onClick={() => void startLogin()}
@@ -122,8 +148,42 @@ export function AccountsPage() {
         }
       />
 
+      {/* Quick Local / Offline Player Card (Instant Play) */}
+      <GlassCard elevated className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <User className="h-5 w-5 text-[var(--accent-primary)]" />
+            <div>
+              <h2 className="font-display text-sm font-semibold text-white">
+                Instant Local Player (Offline / Singleplayer &amp; LAN)
+              </h2>
+              <p className="text-xs text-zinc-400">
+                Bina Azure Client ID ke apna player name banao aur turant Play karo.
+              </p>
+            </div>
+          </div>
+        </div>
+        <form onSubmit={handleCreateOffline} className="flex flex-wrap gap-2">
+          <input
+            value={offlineName}
+            onChange={(e) => setOfflineName(e.target.value)}
+            placeholder="Enter player name (e.g. Steve, JabazPro)..."
+            maxLength={16}
+            className="input-glass flex-1 min-w-[220px] text-xs"
+          />
+          <button
+            type="submit"
+            disabled={creatingOffline || offlineName.trim().length < 3}
+            className="btn-primary text-xs"
+          >
+            <UserPlus className="h-3.5 w-3.5" />
+            {creatingOffline ? 'Adding...' : 'Add Local Player'}
+          </button>
+        </form>
+      </GlassCard>
+
       {/* Inline Setup Wizard when Client ID is missing or user wants to update it */}
-      <GlassCard elevated={!hasClientId} className={!hasClientId ? 'border-amber-400/35 space-y-4' : 'space-y-3'}>
+      <GlassCard className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <KeyRound className={`h-5 w-5 ${hasClientId ? 'text-emerald-400' : 'text-amber-300'}`} />
@@ -131,10 +191,10 @@ export function AccountsPage() {
               <h2 className="font-display text-sm font-semibold text-zinc-100">
                 {hasClientId
                   ? 'Microsoft Entra Client ID Configured ✓'
-                  : 'Step 1: Microsoft Entra (Azure AD) Client ID Set Karo'}
+                  : 'Optional: Microsoft Entra (Azure AD) Client ID for Online Servers'}
               </h2>
               <p className="text-xs text-zinc-400">
-                Login fail hone ka sabse common reason missing ya galat configured Client ID hai.
+                Official Microsoft sign-in ke liye apna Azure Entra Client ID GUID paste karein.
               </p>
             </div>
           </div>
@@ -149,13 +209,13 @@ export function AccountsPage() {
         {!hasClientId && (
           <ol className="grid gap-2 md:grid-cols-3 text-xs text-zinc-300">
             <li className="rounded-xl border border-white/[0.06] bg-black/50 p-3">
-              <strong className="text-cyan-300">1. App register karo:</strong> Entra Portal → <em>App registrations → New registration</em> → <strong>Personal Microsoft accounts only</strong>.
+              <strong className="text-[var(--accent-primary)]">1. App register karo:</strong> Entra Portal → <em>App registrations → New registration</em> → <strong>Personal Microsoft accounts only</strong>.
             </li>
             <li className="rounded-xl border border-white/[0.06] bg-black/50 p-3">
-              <strong className="text-cyan-300">2. Public client ON karo:</strong> Authentication → Advanced settings → <strong>Allow public client flows = Yes</strong> → Save.
+              <strong className="text-[var(--accent-primary)]">2. Public client ON karo:</strong> Authentication → Advanced settings → <strong>Allow public client flows = Yes</strong> → Save.
             </li>
             <li className="rounded-xl border border-white/[0.06] bg-black/50 p-3">
-              <strong className="text-cyan-300">3. GUID paste karo:</strong> Overview se <strong>Application (client) ID</strong> copy karke neeche save karo.
+              <strong className="text-[var(--accent-primary)]">3. GUID paste karo:</strong> Overview se <strong>Application (client) ID</strong> copy karke neeche save karo.
             </li>
           </ol>
         )}
@@ -171,7 +231,7 @@ export function AccountsPage() {
             }
             className="input-glass flex-1 min-w-[260px] font-mono text-xs"
           />
-          <button type="submit" disabled={savingId || !clientIdInput.trim()} className="btn-primary text-xs">
+          <button type="submit" disabled={savingId || !clientIdInput.trim()} className="btn-secondary text-xs">
             {savingId ? 'Saving...' : 'Save Client ID'}
           </button>
         </form>
@@ -185,16 +245,16 @@ export function AccountsPage() {
 
       {/* Honest policy / security note */}
       <div className="grid gap-4 md:grid-cols-2">
-        <GlassCard className="flex items-start gap-3 border-cyan-400/20 p-4 text-xs text-zinc-300">
-          <Shield className="mt-0.5 h-4 w-4 shrink-0 text-cyan-300" />
+        <GlassCard className="flex items-start gap-3 border-white/10 p-4 text-xs text-zinc-300">
+          <Shield className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-primary)]" />
           <span>
-            JABAZ Launcher password kabhi store nahi karta aur tokens JavaScript ko expose nahi karta. Har login official <code className="font-mono text-cyan-200">entitlements/mcstore</code> ownership check verify karta hai.
+            JABAZ Launcher password kabhi store nahi karta aur tokens JavaScript ko expose nahi karta. Microsoft sign-in official <code className="font-mono text-white">entitlements/mcstore</code> check verify karta hai.
           </span>
         </GlassCard>
         <GlassCard className="flex items-start gap-3 border-white/10 p-4 text-xs text-zinc-300">
-          <Info className="mt-0.5 h-4 w-4 shrink-0 text-violet-300" />
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
           <span>
-            <strong>Important:</strong> Cracked / offline IGN login bypass ownership check todta hai, isliye vo supported nahi hai. Lekin aap <strong>Play</strong> aur <strong>Cosmetics</strong> mein bina login kiye apna custom <strong>3D Skin & Cape preview</strong> customize kar sakte ho.
+            <strong>Local Player Mode:</strong> Singleplayer aur LAN worlds ke liye instant local profile use kar sakte ho. Official premium multiplayer servers ke liye Microsoft Sign-In required hota hai.
           </span>
         </GlassCard>
       </div>
@@ -203,8 +263,8 @@ export function AccountsPage() {
       {accounts.length === 0 ? (
         <EmptyState
           icon={<UserPlus className="h-5 w-5" />}
-          title="Koi Microsoft account linked nahi hai"
-          description="Official Microsoft account se sign in karke Minecraft: Java Edition launch karo."
+          title="Koi player account added nahi hai"
+          description="Upar Local Player naam add karo ya official Microsoft account se sign in karo."
         />
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
@@ -225,7 +285,7 @@ export function AccountsPage() {
                       <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
                     )}
                   </div>
-                  <p className="truncate font-mono text-[11px] text-white0">{acc.uuid}</p>
+                  <p className="truncate font-mono text-[11px] text-zinc-500">{acc.uuid}</p>
                   <p className="mt-0.5 text-[11px] text-zinc-400">
                     {acc.session_expired
                       ? 'Session expired — refresh dabao'

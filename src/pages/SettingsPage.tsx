@@ -364,19 +364,19 @@ export function SettingsPage() {
                   rpcStatus?.connected
                     ? 'border-emerald-400/40 bg-emerald-400/15 text-emerald-200'
                     : !draft.discord_rpc_enabled
-                      ? 'border-slate-500/40 bg-slate-500/15 text-zinc-300'
+                      ? 'border-white/15 bg-white/10 text-zinc-300'
                       : !draft.discord_rpc_app_id.trim()
                         ? 'border-amber-400/40 bg-amber-400/15 text-amber-200'
                         : 'border-rose-400/40 bg-rose-400/15 text-rose-200'
                 }`}
               >
                 {rpcStatus?.connected
-                  ? 'Connected'
+                  ? 'Connected • Now Playing'
                   : !draft.discord_rpc_enabled
                     ? 'Disabled'
                     : !draft.discord_rpc_app_id.trim()
-                      ? 'App ID Missing'
-                      : 'Discord Not Running'}
+                      ? 'Setup App ID'
+                      : 'Waiting for Discord'}
               </span>
             </div>
 
@@ -386,21 +386,21 @@ export function SettingsPage() {
                 fullWidth
                 checked={draft.discord_rpc_enabled}
                 onChange={(checked) => setDraft({ ...draft, discord_rpc_enabled: checked })}
-                label="Enable Discord Rich Presence (show status on Discord)"
+                label="Enable Discord Rich Presence (Now Playing JABAZ Launcher V1)"
               />
               <GlassSwitch
                 size="sm"
                 fullWidth
                 checked={draft.discord_rpc_show_profile}
                 onChange={(checked) => setDraft({ ...draft, discord_rpc_show_profile: checked })}
-                label="Show active profile name, Minecraft version & loader while playing"
+                label="Show active Minecraft version & profile while playing"
               />
               <GlassSwitch
                 size="sm"
                 fullWidth
                 checked={draft.discord_rpc_show_idle}
                 onChange={(checked) => setDraft({ ...draft, discord_rpc_show_idle: checked })}
-                label="Show launcher activity when idle (before starting game)"
+                label="Show Now Playing when using JABAZ Launcher (before game starts)"
               />
             </div>
 
@@ -462,7 +462,7 @@ export function SettingsPage() {
                 <li>
                   <span className="text-zinc-200">Discord Developer Portal</span> kholein aur{' '}
                   <span className="text-zinc-200">New Application</span> banayein — naam rakhein{' '}
-                  <code className="text-cyan-200">JABAZ Launcher</code>.
+                  <code className="text-[var(--accent-primary)]">JABAZ Launcher V1</code>.
                 </li>
                 <li>
                   <span className="text-zinc-200">General Information</span> se{' '}
@@ -470,8 +470,8 @@ export function SettingsPage() {
                 </li>
                 <li>
                   <span className="text-zinc-200">Rich Presence &rarr; Art Assets</span> mein apna icon
-                  upload karein aur naam rakhein <code className="text-cyan-200">jabaz_logo</code>, phir{' '}
-                  <span className="text-zinc-200">Save &amp; Reconnect</span> dabayein.
+                  upload karein aur naam rakhein <code className="text-[var(--accent-primary)]">jabaz_logo</code>, phir{' '}
+                  <span className="text-zinc-200">Save &amp; Reconnect</span> dabayein. Auto-reconnect har 5s check karta hai.
                 </li>
               </ol>
             </div>
@@ -487,7 +487,7 @@ export function SettingsPage() {
                   onClick={() => setPreviewMode('playing')}
                   className={`rounded-md px-2.5 py-1 transition ${
                     previewMode === 'playing'
-                      ? 'bg-cyan-400/20 text-cyan-200'
+                      ? 'bg-[var(--accent-soft)] text-white'
                       : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
@@ -497,34 +497,34 @@ export function SettingsPage() {
                   onClick={() => setPreviewMode('idle')}
                   className={`rounded-md px-2.5 py-1 transition ${
                     previewMode === 'idle'
-                      ? 'bg-cyan-400/20 text-cyan-200'
+                      ? 'bg-[var(--accent-soft)] text-white'
                       : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
-                  Idle
+                  In Launcher
                 </button>
               </div>
             </div>
 
             <div className="rounded-2xl border border-[#2f3136] bg-[#1e1f22] p-4 shadow-2xl space-y-3">
               <p className="text-[10px] font-bold uppercase tracking-wider text-[#b5bac1]">
-                Playing a Game
+                Playing
               </p>
               <div className="flex items-center gap-3.5">
                 <div className="relative h-16 w-16 shrink-0 rounded-xl bg-[#2b2d31] p-1.5 ring-1 ring-white/10">
                   <img
                     src={jabazLogo}
-                    alt="JABAZ Launcher"
+                    alt="JABAZ Launcher V1"
                     className="h-full w-full rounded-lg object-cover"
                   />
                 </div>
                 <div className="min-w-0 flex-1 space-y-0.5">
-                  <p className="truncate text-sm font-semibold text-white">JABAZ Launcher</p>
+                  <p className="truncate text-sm font-semibold text-white">JABAZ Launcher V1</p>
                   <p className="truncate text-xs text-[#dbdee1]">{previewTitle}</p>
                   <p className="truncate text-[11px] text-[#b5bac1]">{previewSubtitle}</p>
                   <div className="flex items-center gap-1.5 pt-0.5 text-[11px] font-mono text-[#23a559]">
                     <Gamepad2 className="h-3.5 w-3.5" />
-                    <span>01:34 elapsed</span>
+                    <span>28:39</span>
                   </div>
                 </div>
               </div>
@@ -532,7 +532,10 @@ export function SettingsPage() {
 
             <div className="rounded-xl border border-white/10 bg-[#1e1f22]/70 px-3 py-2.5 flex items-center justify-between">
               <div className="flex items-center gap-2 min-w-0">
-                <div className="h-7 w-7 rounded-full bg-gradient-to-br from-cyan-400 to-violet-500 flex items-center justify-center text-[11px] font-bold text-slate-950">
+                <div
+                  className="h-7 w-7 rounded-full flex items-center justify-center text-[11px] font-bold text-white"
+                  style={{ backgroundColor: 'var(--accent-primary)' }}
+                >
                   J
                 </div>
                 <div className="min-w-0">
@@ -551,9 +554,7 @@ export function SettingsPage() {
             </div>
 
             <p className="text-[11px] text-zinc-400">
-              Preview only — real Discord icon &amp; title aapke Developer Portal Application ID se
-              pick hote hain. Game close hone par status automatically <span className="text-zinc-200">In Launcher</span>{' '}
-              ya hidden ho jata hai.
+              Jab bhi Discord desktop open hoga, status automatically connect hokar <span className="text-zinc-200">Now Playing</span> show karega.
             </p>
           </GlassCard>
         </div>

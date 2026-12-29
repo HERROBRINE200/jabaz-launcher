@@ -110,7 +110,7 @@ export function MediaPage() {
                   className="aspect-video w-full rounded-xl object-cover"
                 />
               ) : (
-                <div className="flex aspect-video w-full items-center justify-center rounded-xl bg-white/[0.04] text-white0">
+                <div className="flex aspect-video w-full items-center justify-center rounded-xl bg-white/[0.04] text-zinc-500">
                   <ImageIcon className="h-6 w-6" />
                 </div>
               )}
@@ -121,7 +121,7 @@ export function MediaPage() {
                     {item.profile_name} • {formatDate(item.modified_at)}
                   </p>
                 </div>
-                <span className="font-mono text-[10px] text-white0">{formatBytes(item.size_bytes)}</span>
+                <span className="font-mono text-[10px] text-zinc-500">{formatBytes(item.size_bytes)}</span>
               </div>
             </GlassCard>
           ))}

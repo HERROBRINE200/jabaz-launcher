@@ -130,17 +130,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       return;
     }
     const routeMap: Record<string, [string, string]> = {
-      '/home': ['In Launcher', 'Home Dashboard'],
-      '/play': ['Ready to Play', activeProfileName],
-      '/mods': ['Exploring Mods', 'Modrinth & CurseForge'],
-      '/modpacks': ['Exploring Modpacks', 'Custom & .mrpack'],
-      '/pvp-client': ['Customizing PvP HUD', 'JABAZ Client Studio'],
-      '/cosmetics': ['3D Looks Studio', 'Customizing skin & cape'],
-      '/performance': ['Performance Lab', 'Tuning JVM & RAM'],
-      '/shaders': ['Exploring Shaders', 'Shader Manager'],
-      '/servers': ['Server Manager', 'Checking servers'],
+      '/home': ['Using JABAZ Launcher V1', 'Now Playing • Ready to Play'],
+      '/play': ['Using JABAZ Launcher V1', `Ready: ${activeProfileName}`],
+      '/mods': ['Using JABAZ Launcher V1', 'Exploring Mods'],
+      '/modpacks': ['Using JABAZ Launcher V1', 'Exploring Modpacks'],
+      '/pvp-client': ['Using JABAZ Launcher V1', 'Customizing PvP HUD'],
+      '/cosmetics': ['Using JABAZ Launcher V1', '3D Skins & Capes Studio'],
+      '/performance': ['Using JABAZ Launcher V1', 'Performance Presets'],
+      '/shaders': ['Using JABAZ Launcher V1', 'Exploring Shaders'],
+      '/servers': ['Using JABAZ Launcher V1', 'Server Manager'],
     };
-    const [details, st] = routeMap[location.pathname] ?? ['In Launcher', 'JABAZ Launcher'];
+    const [details, st] = routeMap[location.pathname] ?? ['Using JABAZ Launcher V1', 'Now Playing'];
     void api.setDiscordActivity(details, st).catch(() => {});
   }, [location.pathname, settings?.discord_rpc_enabled, settings?.discord_rpc_show_idle, activeProfileName]);
 

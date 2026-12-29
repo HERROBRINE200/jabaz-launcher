@@ -148,6 +148,10 @@ impl AppState {
         };
         std::thread::spawn(move || {
             let _ = rpc_boot.configure(rpc_cfg);
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                rpc_boot.try_background_reconnect();
+            }
         });
 
         Ok(Self {

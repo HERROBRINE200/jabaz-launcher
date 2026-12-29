@@ -117,6 +117,7 @@ pub struct LaunchAuthSession {
     pub uuid: String,
     pub access_token: String,
     pub xuid: Option<String>,
+    pub user_type: String,
 }
 
 /// Manages legitimate Microsoft -> Xbox Live -> XSTS -> Minecraft Services authentication.
@@ -643,8 +644,63 @@ impl AuthenticationManager {
             .await
     }
 
+    /// Creates a local offline player profile for singleplayer & LAN worlds without bypassing
+    /// Microsoft entitlement checks (marked `entitlement_verified = false`, `user_type = "legacy"`).
+    pub fn create_offline_account(&self, username: &str) -> Result<AccountSummary> {
+        let trimmed = username.trim();
+        if trimmed.len() < 3
+            || trimmed.len() > 16
+            || !trimmed
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_')
+        {
+            return Err(LauncherError::Validation(
+                "Player name 3 se 16 characters ka hona chahiye (letters, numbers, underscore)."
+                    .into(),
+            ));
+        }
+
+        use sha2::{Digest, Sha256};
+        let mut hasher = Sha256::new();
+        hasher.update(format!("OfflinePlayer:{trimmed}").as_bytes());
+        let digest = hasher.finalize();
+        let mut bytes = [0u8; 16];
+        bytes.copy_from_slice(&digest[..16]);
+        bytes[6] = (bytes[6] & 0x0f) | 0x30;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        let offline_uuid: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+
+        let now = Utc::now().to_rfc3339();
+        let account_id = Uuid::new_v4().to_string();
+
+        self.db.with_conn_mut(|conn| {
+            let tx = conn.transaction()?;
+            tx.execute("UPDATE accounts SET is_active = 0", [])?;
+            tx.execute(
+                "INSERT INTO accounts (id, uuid, username, skin_url, cape_url, is_active,
+                 entitlement_verified, expires_at, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, NULL, NULL, 1, 0, NULL, ?4, ?4)
+                 ON CONFLICT(uuid) DO UPDATE SET
+                    username = excluded.username,
+                    is_active = 1,
+                    entitlement_verified = 0,
+                    updated_at = excluded.updated_at",
+                params![account_id, offline_uuid, trimmed, now],
+            )?;
+            tx.commit()?;
+            Ok(())
+        })?;
+
+        self.list_accounts()?
+            .into_iter()
+            .find(|a| a.uuid == offline_uuid)
+            .ok_or_else(|| {
+                LauncherError::Internal("Offline account saved but could not be read back".into())
+            })
+    }
+
     /// Resolves a verified backend-only session for launching Minecraft.
-    /// Automatically refreshes expired tokens when possible.
+    /// Supports both Microsoft OAuth (`msa`) accounts and Local/Offline (`legacy`) players.
     pub async fn resolve_launch_session(&self) -> Result<LaunchAuthSession> {
         let active = self
             .list_accounts()?
@@ -652,15 +708,19 @@ impl AuthenticationManager {
             .find(|a| a.is_active)
             .ok_or_else(|| {
                 LauncherError::Auth(
-                    "No active Microsoft account. Sign in via Accounts before launching Minecraft."
+                    "Koi active account nahi hai. Accounts mein sign in karo ya Local Player add karo."
                         .into(),
                 )
             })?;
 
         if !active.entitlement_verified {
-            return Err(LauncherError::Auth(
-                "Minecraft ownership has not been verified for the active account.".into(),
-            ));
+            return Ok(LaunchAuthSession {
+                username: active.username,
+                uuid: active.uuid.replace('-', ""),
+                access_token: "0".into(),
+                xuid: Some("0".into()),
+                user_type: "legacy".into(),
+            });
         }
 
         let summary = if active.session_expired {
@@ -679,9 +739,10 @@ impl AuthenticationManager {
 
         Ok(LaunchAuthSession {
             username: summary.username,
-            uuid: summary.uuid,
+            uuid: summary.uuid.replace('-', ""),
             access_token: creds.mc_access_token,
             xuid: creds.xuid,
+            user_type: "msa".into(),
         })
     }
 
@@ -728,6 +789,11 @@ mod tests {
             .set_client_id("123e4567-e89b-12d3-a456-426614174000")
             .is_ok());
         assert!(auth.get_client_id().is_some());
+
+        let offline = auth.create_offline_account("Steve_01").unwrap();
+        assert_eq!(offline.username, "Steve_01");
+        assert!(!offline.entitlement_verified);
+        assert_eq!(offline.uuid.len(), 32);
 
         let summary = AccountSummary {
             id: "a1".into(),

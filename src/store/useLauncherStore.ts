@@ -111,11 +111,10 @@ export const useLauncherStore = create<LauncherStore>((set, get) => ({
       return;
     }
     try {
-      const [profiles, accounts, system, settings, downloads, crashes, runningSessions] =
+      const [profiles, accounts, settings, downloads, crashes, runningSessions] =
         await Promise.all([
           api.listProfiles().catch(() => []),
           api.listAccounts().catch(() => []),
-          api.getSystemResources().catch(() => null),
           api.getSettings().catch(() => null),
           api.listDownloads().catch(() => []),
           api.listCrashReports().catch(() => []),
@@ -129,7 +128,7 @@ export const useLauncherStore = create<LauncherStore>((set, get) => ({
         profiles,
         selectedProfileId: get().selectedProfileId ?? defaultProfile?.id ?? null,
         accounts,
-        system,
+        system: null,
         settings,
         downloads,
         crashes,

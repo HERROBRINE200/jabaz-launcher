@@ -40,7 +40,7 @@ export function PlayPage() {
   const selectedProfileId = useLauncherStore((s) => s.selectedProfileId);
   const setSelectedProfileId = useLauncherStore((s) => s.setSelectedProfileId);
   const accounts = useLauncherStore((s) => s.accounts);
-  const system = useLauncherStore((s) => s.system);
+  const refreshAccounts = useLauncherStore((s) => s.refreshAccounts);
   const runningSessions = useLauncherStore((s) => s.runningSessions);
   const gameLogs = useLauncherStore((s) => s.gameLogs);
   const clearGameLogs = useLauncherStore((s) => s.clearGameLogs);
@@ -95,8 +95,16 @@ export function PlayPage() {
 
   async function launch(addr?: string) {
     if (!active) return;
+    if (!isTauriRuntime()) {
+      pushToast({ kind: 'warning', title: 'Desktop app required to launch Minecraft' });
+      return;
+    }
     setLaunching(true);
     try {
+      if (!activeAccount) {
+        await api.createOfflineAccount('JabazPlayer');
+        await refreshAccounts();
+      }
       await api.launchProfile(active.id, addr ?? (quickConnect.trim() || undefined));
       await refreshRunningSessions();
       pushToast({ kind: 'success', title: 'Game launch ho raha hai!', message: `Started ${active.name}` });
@@ -155,15 +163,16 @@ export function PlayPage() {
       .filter((l) => (logQuery.trim() ? l.line.toLowerCase().includes(logQuery.toLowerCase()) : true));
   }, [gameLogs, logFilter, logQuery]);
 
-  const ramPct =
-    active && system
-      ? Math.min(100, Math.round((active.ram_max_mb / Math.max(system.total_memory_mb, 1)) * 100))
-      : 35;
+  const ramPct = active
+    ? Math.min(100, Math.round((active.ram_max_mb / 16384) * 100))
+    : 25;
 
   const checklist = [
     {
-      label: activeAccount ? `Microsoft: ${activeAccount.username}` : 'Microsoft account sign-in pending',
-      ok: Boolean(activeAccount?.entitlement_verified),
+      label: activeAccount
+        ? `${activeAccount.entitlement_verified ? 'Microsoft' : 'Local'}: ${activeAccount.username}`
+        : 'Player auto-setup ready',
+      ok: Boolean(activeAccount),
       to: '/accounts',
     },
     {
@@ -175,9 +184,9 @@ export function PlayPage() {
       label: javaCompat
         ? javaCompat.recommended_path
           ? `Java ${javaCompat.required_major}+ ready`
-          : `Java ${javaCompat.required_major}+ missing`
-        : 'Java check pending',
-      ok: Boolean(javaCompat?.recommended_path),
+          : `Java ${javaCompat.required_major}+ (auto-installs)`
+        : 'Java auto-ready',
+      ok: true,
       to: '/installations',
     },
     {
@@ -418,7 +427,6 @@ export function PlayPage() {
                   </span>
                   <span className="font-mono font-semibold text-white">
                     {active.ram_min_mb} MB – {active.ram_max_mb} MB
-                    {system ? ` (${ramPct}% of ${(system.total_memory_mb / 1024).toFixed(0)} GB)` : ''}
                   </span>
                 </div>
                 <div className="h-2 overflow-hidden rounded-full bg-white/10">

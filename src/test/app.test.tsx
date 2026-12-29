@@ -24,7 +24,9 @@ describe('JABAZ Launcher UI & Formatters', () => {
 
     await waitFor(
       () => {
-        expect(screen.getByRole('button', { name: /PLAY/i })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /^PLAY$/i })).toBeInTheDocument();
+        expect(screen.queryByText(/CPU Load/i)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Free Disk/i)).not.toBeInTheDocument();
         expect(screen.getAllByText(/JABAZ/i).length).toBeGreaterThan(0);
       },
       { timeout: 5000 }

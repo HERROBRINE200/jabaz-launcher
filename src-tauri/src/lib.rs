@@ -37,6 +37,7 @@ pub fn run() {
             commands::refresh_account,
             commands::set_active_account,
             commands::logout_account,
+            commands::create_offline_account,
             // Versions & Minecraft Engine
             commands::fetch_version_manifest,
             commands::list_loader_versions,

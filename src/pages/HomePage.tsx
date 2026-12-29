@@ -1,32 +1,35 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { motion } from 'framer-motion';
 import {
   AlertTriangle,
   ArrowUpRight,
   Download,
+  Gamepad2,
   Gauge,
-  HardDrive,
   Home,
   Layers,
   Play,
-  RefreshCw,
   ShieldAlert,
   Sparkles,
+  UserPlus,
 } from 'lucide-react';
 import { MinecraftPlayer3D } from '@/components/player/MinecraftPlayer3D';
-import { FloatingSubDock, GlassCard, StatusPulse } from '@/components/ui/GlassPrimitives';
+import { FloatingSubDock, GlassCard, Modal, StatusPulse } from '@/components/ui/GlassPrimitives';
 import { useLauncherStore } from '@/store/useLauncherStore';
 import { api, extractErrorMessage, isTauriRuntime } from '@/lib/api';
 import { formatDate, formatDuration } from '@/lib/format';
 import { SKIN_PRESETS } from '@/lib/skinPresets';
 
+const QUICK_VERSIONS = ['1.21.4', '1.21.1', '1.20.4', '1.20.1', '1.19.4'] as const;
+const QUICK_LOADERS = ['vanilla', 'fabric', 'forge', 'neoforge', 'quilt'] as const;
+
 export function HomePage() {
   const profiles = useLauncherStore((s) => s.profiles);
   const selectedProfileId = useLauncherStore((s) => s.selectedProfileId);
   const setSelectedProfileId = useLauncherStore((s) => s.setSelectedProfileId);
+  const refreshProfiles = useLauncherStore((s) => s.refreshProfiles);
   const accounts = useLauncherStore((s) => s.accounts);
-  const system = useLauncherStore((s) => s.system);
+  const refreshAccounts = useLauncherStore((s) => s.refreshAccounts);
   const downloads = useLauncherStore((s) => s.downloads);
   const crashes = useLauncherStore((s) => s.crashes);
   const installBanner = useLauncherStore((s) => s.installBanner);
@@ -34,12 +37,16 @@ export function HomePage() {
   const localPreviewSkin = useLauncherStore((s) => s.localPreviewSkin);
   const selectedSkinPreset = useLauncherStore((s) => s.selectedSkinPreset);
   const setSelectedSkinPreset = useLauncherStore((s) => s.setSelectedSkinPreset);
-  const refreshSystem = useLauncherStore((s) => s.refreshSystem);
   const refreshRunningSessions = useLauncherStore((s) => s.refreshRunningSessions);
   const pushToast = useLauncherStore((s) => s.pushToast);
 
   const [launching, setLaunching] = useState(false);
   const [latestRelease, setLatestRelease] = useState<string | null>(null);
+  const [quickSetupOpen, setQuickSetupOpen] = useState(false);
+  const [quickVersion, setQuickVersion] = useState<string>('1.21.4');
+  const [quickLoader, setQuickLoader] = useState<string>('vanilla');
+  const [playerModalOpen, setPlayerModalOpen] = useState(false);
+  const [playerNameInput, setPlayerNameInput] = useState('JabazPlayer');
 
   const activeProfile = profiles.find((p) => p.id === selectedProfileId) ?? profiles[0] ?? null;
   const activeAccount = accounts.find((a) => a.is_active) ?? null;
@@ -65,23 +72,15 @@ export function HomePage() {
       .catch(() => {});
   }, []);
 
-  async function handlePlay() {
-    if (!activeProfile) {
-      pushToast({
-        kind: 'warning',
-        title: 'Koi profile selected nahi hai',
-        message: 'Profiles → Versions mein jaakar pehla profile install karo.',
-      });
-      return;
-    }
+  async function launchProfileId(profileId: string, label: string, version: string) {
     setLaunching(true);
     try {
-      await api.launchProfile(activeProfile.id);
+      await api.launchProfile(profileId);
       await refreshRunningSessions();
       pushToast({
         kind: 'success',
         title: 'Minecraft launch ho raha hai!',
-        message: `${activeProfile.name} (${activeProfile.minecraft_version}) started.`,
+        message: `${label} (${version}) started.`,
       });
     } catch (err) {
       pushToast({ kind: 'error', title: 'Launch fail hua', message: extractErrorMessage(err) });
@@ -90,20 +89,85 @@ export function HomePage() {
     }
   }
 
-  const memPct = system
-    ? Math.round((system.used_memory_mb / Math.max(system.total_memory_mb, 1)) * 100)
-    : null;
-  const cpuPct = system ? Math.round(system.cpu_usage_percent) : null;
+  async function handlePlay() {
+    if (!activeProfile) {
+      setQuickSetupOpen(true);
+      return;
+    }
+    if (!activeAccount) {
+      setPlayerModalOpen(true);
+      return;
+    }
+    if (!isTauriRuntime()) {
+      pushToast({
+        kind: 'warning',
+        title: 'Desktop App Required',
+        message: 'Minecraft launch karne ke liye JABAZ Launcher V1 desktop app use karo.',
+      });
+      return;
+    }
+    await launchProfileId(activeProfile.id, activeProfile.name, activeProfile.minecraft_version);
+  }
+
+  async function handleQuickSetupAndLaunch(e: React.FormEvent) {
+    e.preventDefault();
+    if (!isTauriRuntime()) {
+      setQuickSetupOpen(false);
+      pushToast({
+        kind: 'warning',
+        title: 'Desktop App Required',
+        message: 'Download & Play ke liye JABAZ Launcher V1 desktop .exe run karo.',
+      });
+      return;
+    }
+    setLaunching(true);
+    try {
+      if (!activeAccount) {
+        const name = playerNameInput.trim() || 'JabazPlayer';
+        await api.createOfflineAccount(name);
+        await refreshAccounts();
+      }
+      const report = await api.installMinecraftVersion(quickVersion, quickLoader);
+      const profile = await api.createProfile({
+        name: `MC ${quickVersion} (${quickLoader})`,
+        minecraft_version: quickVersion,
+        loader: quickLoader,
+        loader_version: report.installation.loader_version ?? undefined,
+      });
+      await refreshProfiles();
+      setSelectedProfileId(profile.id);
+      setQuickSetupOpen(false);
+      await launchProfileId(profile.id, profile.name, profile.minecraft_version);
+    } catch (err) {
+      pushToast({ kind: 'error', title: 'Setup / Launch fail hua', message: extractErrorMessage(err) });
+      setLaunching(false);
+    }
+  }
+
+  async function handleCreatePlayerAndLaunch(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeProfile) return;
+    setLaunching(true);
+    try {
+      await api.createOfflineAccount(playerNameInput.trim() || 'JabazPlayer');
+      await refreshAccounts();
+      setPlayerModalOpen(false);
+      await launchProfileId(activeProfile.id, activeProfile.name, activeProfile.minecraft_version);
+    } catch (err) {
+      pushToast({ kind: 'error', title: 'Player setup fail hua', message: extractErrorMessage(err) });
+      setLaunching(false);
+    }
+  }
 
   return (
     <div className="space-y-4">
-      {/* Top Statistics & Quick Launch Bar (FastClient Screenshot 3 layout) */}
+      {/* Top Launcher Bar & Quick Launch */}
       <GlassCard elevated spotlight className="p-5">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-4">
           <div>
             <div className="flex items-center gap-2.5">
               <h1 className="font-display text-xl font-bold text-white">
-                {activeAccount ? `Welcome back, ${activeAccount.username}` : 'JABAZ Launcher'}
+                {activeAccount ? `Welcome back, ${activeAccount.username}` : 'JABAZ Launcher V1'}
               </h1>
               <span className="rounded-md border border-white/15 bg-white/[0.06] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-300">
                 {latestRelease ? `MC ${latestRelease}` : 'v1.2.0'}
@@ -112,7 +176,7 @@ export function HomePage() {
             <p className="mt-0.5 text-xs text-zinc-400">
               {activeProfile
                 ? `${activeProfile.name} • ${activeProfile.minecraft_version} (${activeProfile.loader.toUpperCase()})`
-                : 'Select or install a Minecraft profile to launch directly.'}
+                : 'Click PLAY to quick-install Minecraft and jump straight in.'}
             </p>
           </div>
 
@@ -132,13 +196,13 @@ export function HomePage() {
               </select>
             ) : (
               <Link to="/versions" className="btn-secondary text-xs">
-                Install Version
+                Browse Versions
               </Link>
             )}
 
             <button
-              onClick={handlePlay}
-              disabled={launching || !activeProfile || isRunning}
+              onClick={() => void handlePlay()}
+              disabled={launching || isRunning}
               className="btn-play-hero"
             >
               <Play className="h-4 w-4 fill-current" />
@@ -147,8 +211,8 @@ export function HomePage() {
           </div>
         </div>
 
-        {/* 5 Clean Divided Metrics */}
-        <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-5 sm:divide-x sm:divide-white/[0.08]">
+        {/* 4 Clean Launcher-Only Metrics (Zero System Telemetry) */}
+        <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4 sm:divide-x sm:divide-white/[0.08]">
           <div className="sm:pr-4">
             <p className="font-display text-2xl font-bold text-white">
               {totalPlaytime > 0 ? formatDuration(totalPlaytime) : '0m'}
@@ -160,27 +224,21 @@ export function HomePage() {
             <p className="text-[11px] text-zinc-400">Installed Profiles</p>
           </div>
           <div className="sm:px-4">
-            <p className="font-display text-2xl font-bold text-white">
-              {cpuPct !== null ? `${cpuPct}%` : '--'}
+            <p className="truncate font-display text-xl font-bold text-white">
+              {activeAccount ? activeAccount.username : 'Guest'}
             </p>
-            <p className="text-[11px] text-zinc-400">CPU Load</p>
-          </div>
-          <div className="sm:px-4">
-            <p className="font-display text-2xl font-bold text-white">
-              {memPct !== null ? `${memPct}%` : '--'}
-            </p>
-            <p className="text-[11px] text-zinc-400">System Memory</p>
+            <p className="text-[11px] text-zinc-400">Active Player</p>
           </div>
           <div className="sm:pl-4">
-            <p className="font-display text-2xl font-bold text-white">
-              {system ? `${system.disk_available_gb} GB` : '--'}
+            <p className="truncate font-display text-xl font-bold text-white">
+              {activeProfile ? `${activeProfile.minecraft_version} (${activeProfile.loader})` : 'Ready'}
             </p>
-            <p className="text-[11px] text-zinc-400">Free Disk</p>
+            <p className="text-[11px] text-zinc-400">Active Build</p>
           </div>
         </div>
       </GlassCard>
 
-      {/* Main 3-Column Bento Grid matching Screenshot 3 */}
+      {/* Main 3-Column Bento Grid */}
       <div className="grid gap-4 lg:grid-cols-12">
         {/* LEFT: Profiles & Activity */}
         <GlassCard spotlight className="lg:col-span-4 flex flex-col justify-between min-h-[370px]">
@@ -196,15 +254,19 @@ export function HomePage() {
             </div>
 
             {recentProfiles.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-16 text-center">
+              <div className="flex flex-col items-center justify-center py-14 text-center">
                 <Layers className="mb-2.5 h-8 w-8 text-zinc-500" />
                 <p className="text-sm font-semibold text-zinc-200">No profile data</p>
                 <p className="mt-1 text-xs text-zinc-400">
                   Create your first Vanilla, Fabric, Forge, or NeoForge profile.
                 </p>
-                <Link to="/versions" className="btn-primary mt-4 py-1.5 text-xs">
-                  Browse Versions
-                </Link>
+                <button
+                  type="button"
+                  onClick={() => void handlePlay()}
+                  className="btn-primary mt-4 py-1.5 text-xs"
+                >
+                  Quick Install &amp; Play
+                </button>
               </div>
             ) : (
               <div className="space-y-2">
@@ -249,65 +311,48 @@ export function HomePage() {
           </div>
         </GlassCard>
 
-        {/* CENTER: Hardware Telemetry & Quick Ecosystem Links */}
+        {/* CENTER: Launcher Hub & Quick Ecosystem Links (Zero System Info) */}
         <GlassCard spotlight className="lg:col-span-5 flex flex-col justify-between min-h-[370px]">
           <div>
             <div className="mb-3 flex items-center justify-between">
               <div>
-                <h2 className="font-display text-sm font-semibold text-white">System &amp; Ecosystem</h2>
-                <p className="text-[11px] text-zinc-400">Live resources &amp; quick tools</p>
+                <h2 className="font-display text-sm font-semibold text-white">Launcher Ecosystem</h2>
+                <p className="text-[11px] text-zinc-400">Mods, PvP client &amp; quick tools</p>
               </div>
-              <button
-                onClick={() => void refreshSystem()}
-                className="rounded-lg border border-white/10 bg-white/[0.04] p-1.5 text-zinc-400 transition hover:text-white"
-                aria-label="Refresh system resources"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-              </button>
+              <Gamepad2 className="h-4 w-4 text-[var(--accent-primary)]" />
             </div>
 
-            {/* Clean Hardware Bar Visualization */}
-            <div className="rounded-xl border border-white/[0.08] bg-black/30 p-4 space-y-3">
-              {system ? (
-                <>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="truncate font-medium text-zinc-200">{system.cpu_brand}</span>
-                    <span className="font-mono text-zinc-400">{system.cpu_cores} cores</span>
-                  </div>
-                  {[
-                    { label: 'CPU', pct: cpuPct ?? 0 },
-                    { label: 'RAM', pct: memPct ?? 0 },
-                    {
-                      label: 'Disk',
-                      pct:
-                        system.disk_total_gb > 0
-                          ? Math.round(
-                              ((system.disk_total_gb - system.disk_available_gb) / system.disk_total_gb) * 100
-                            )
-                          : 0,
-                    },
-                  ].map((bar) => (
-                    <div key={bar.label} className="space-y-1">
-                      <div className="flex justify-between text-[11px]">
-                        <span className="text-zinc-400">{bar.label}</span>
-                        <span className="font-mono text-zinc-200">{bar.pct}%</span>
-                      </div>
-                      <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
-                        <motion.div
-                          initial={{ width: 0 }}
-                          animate={{ width: `${bar.pct}%` }}
-                          transition={{ duration: 0.6, ease: 'easeOut' }}
-                          className="h-full rounded-full"
-                          style={{ backgroundColor: 'var(--accent-primary)' }}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </>
-              ) : (
-                <div className="flex items-center gap-3 py-4 text-xs text-zinc-400">
-                  <HardDrive className="h-5 w-5 shrink-0 text-[var(--accent-primary)]" />
-                  <span>Hardware telemetry loads live from Rust `sysinfo` inside the desktop app.</span>
+            <div className="rounded-xl border border-white/[0.08] bg-black/35 p-4 space-y-2.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-white">
+                  {isRunning
+                    ? 'Minecraft Session Active'
+                    : installBanner
+                      ? `Installing ${installBanner.version} (${installBanner.loader})`
+                      : activeProfile
+                        ? `${activeProfile.name} Ready`
+                        : 'Ready for First Launch'}
+                </span>
+                <span className="rounded-md bg-white/[0.07] px-2 py-0.5 font-mono text-[10px] text-zinc-300">
+                  {activeAccount ? activeAccount.username : 'Local / MS'}
+                </span>
+              </div>
+              <p className="text-xs text-zinc-400">
+                {installBanner
+                  ? `${installBanner.detail} (${installBanner.percent}%)`
+                  : activeProfile
+                    ? `Minecraft ${activeProfile.minecraft_version} • ${activeProfile.ram_min_mb}–${activeProfile.ram_max_mb} MB Heap`
+                    : 'Click PLAY above to download Minecraft & compatible Java automatically.'}
+              </p>
+              {installBanner && (
+                <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className="h-full rounded-full transition-all"
+                    style={{
+                      width: `${installBanner.percent}%`,
+                      backgroundColor: 'var(--accent-primary)',
+                    }}
+                  />
                 </div>
               )}
             </div>
@@ -317,8 +362,8 @@ export function HomePage() {
               {[
                 { to: '/mods', label: 'Explore Mods', sub: 'Modrinth & CurseForge' },
                 { to: '/pvp-client', label: 'PvP Client HUD', sub: 'Modules & crosshair' },
-                { to: '/performance', label: 'Performance Lab', sub: 'RAM & JVM tuning' },
-                { to: '/servers', label: 'Server Manager', sub: 'Live TCP status' },
+                { to: '/performance', label: 'Performance Lab', sub: 'RAM & JVM presets' },
+                { to: '/servers', label: 'Server Manager', sub: 'Live server status' },
               ].map((tile) => (
                 <Link
                   key={tile.to}
@@ -395,6 +440,124 @@ export function HomePage() {
           </div>
         </GlassCard>
       </div>
+
+      {/* Quick Setup & Play Modal when no profile exists yet */}
+      <Modal
+        open={quickSetupOpen}
+        title="Quick Install & Launch Minecraft"
+        description="Version & loader select karo — Java aur game files automatically download hokar launch ho jayenge."
+        onClose={() => !launching && setQuickSetupOpen(false)}
+      >
+        <form onSubmit={handleQuickSetupAndLaunch} className="space-y-4">
+          {!activeAccount && (
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-zinc-300">
+                Player Name (Local / Offline)
+              </label>
+              <input
+                required
+                minLength={3}
+                maxLength={16}
+                value={playerNameInput}
+                onChange={(e) => setPlayerNameInput(e.target.value)}
+                placeholder="JabazPlayer"
+                className="input-glass"
+              />
+            </div>
+          )}
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-zinc-300">Minecraft Version</label>
+            <div className="flex flex-wrap gap-2">
+              {QUICK_VERSIONS.map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => setQuickVersion(v)}
+                  className={`rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+                    quickVersion === v
+                      ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-white'
+                      : 'border-white/10 bg-white/[0.04] text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {v}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-zinc-300">Mod Loader</label>
+            <div className="grid grid-cols-5 gap-2">
+              {QUICK_LOADERS.map((l) => (
+                <button
+                  key={l}
+                  type="button"
+                  onClick={() => setQuickLoader(l)}
+                  className={`rounded-xl border py-2 text-xs font-medium capitalize transition ${
+                    quickLoader === l
+                      ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-white'
+                      : 'border-white/10 bg-white/[0.04] text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {l}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              disabled={launching}
+              onClick={() => setQuickSetupOpen(false)}
+              className="btn-secondary"
+            >
+              Cancel
+            </button>
+            <button type="submit" disabled={launching} className="btn-primary">
+              <Play className="h-3.5 w-3.5 fill-current" />
+              {launching ? 'Installing & Launching...' : 'Install & Play'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Quick Player Name Modal when profile exists but no account added yet */}
+      <Modal
+        open={playerModalOpen}
+        title="Enter Player Name"
+        description="Singleplayer/LAN ke liye local player name daalo, ya Accounts page se Microsoft sign-in karo."
+        onClose={() => !launching && setPlayerModalOpen(false)}
+      >
+        <form onSubmit={handleCreatePlayerAndLaunch} className="space-y-4">
+          <input
+            required
+            minLength={3}
+            maxLength={16}
+            value={playerNameInput}
+            onChange={(e) => setPlayerNameInput(e.target.value)}
+            placeholder="JabazPlayer"
+            className="input-glass"
+          />
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <Link to="/accounts" className="text-xs text-[var(--accent-primary)] hover:underline">
+              Microsoft Sign-In →
+            </Link>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={launching}
+                onClick={() => setPlayerModalOpen(false)}
+                className="btn-secondary"
+              >
+                Cancel
+              </button>
+              <button type="submit" disabled={launching} className="btn-primary">
+                <UserPlus className="h-3.5 w-3.5" />
+                {launching ? 'Launching...' : 'Play Now'}
+              </button>
+            </div>
+          </div>
+        </form>
+      </Modal>
 
       <FloatingSubDock
         layoutId="play-hub-dock"

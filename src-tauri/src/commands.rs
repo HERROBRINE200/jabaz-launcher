@@ -116,6 +116,14 @@ pub fn logout_account(state: State<'_, AppState>, account_id: String) -> Result<
     state.auth.logout_account(&account_id)
 }
 
+#[tauri::command]
+pub fn create_offline_account(
+    state: State<'_, AppState>,
+    username: String,
+) -> Result<AccountSummary> {
+    state.auth.create_offline_account(&username)
+}
+
 // ---------- Versions, Loaders & Minecraft Engine ----------
 
 #[tauri::command]

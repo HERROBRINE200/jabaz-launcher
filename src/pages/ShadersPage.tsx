@@ -117,7 +117,7 @@ export function ShadersPage() {
               <GlassCard key={s.id} className="flex items-center justify-between gap-3 p-4">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-semibold text-zinc-100">{s.name}</p>
-                  <p className="truncate font-mono text-[11px] text-white0">{s.file_name}</p>
+                  <p className="truncate font-mono text-[11px] text-zinc-500">{s.file_name}</p>
                 </div>
                 <button
                   onClick={async () => {
@@ -142,7 +142,7 @@ export function ShadersPage() {
       {/* Search Modrinth shaders */}
       <GlassCard className="flex gap-3 p-4">
         <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white0" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}

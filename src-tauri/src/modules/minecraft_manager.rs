@@ -343,7 +343,9 @@ impl MinecraftManager {
                     &installer_path,
                     mc_version,
                     base_meta.java_version.as_ref().map(|j| j.major_version),
-                )?;
+                    app,
+                )
+                .await?;
                 effective_version_id = self
                     .versions
                     .find_installed_loader_version_id(mc_version, "forge", Some(&lv))
@@ -403,7 +405,9 @@ impl MinecraftManager {
                     &installer_path,
                     mc_version,
                     base_meta.java_version.as_ref().map(|j| j.major_version),
-                )?;
+                    app,
+                )
+                .await?;
                 effective_version_id = self
                     .versions
                     .find_installed_loader_version_id(mc_version, "neoforge", Some(&lv))
@@ -483,6 +487,15 @@ impl MinecraftManager {
         }
 
         let libraries_count = download_queue.len().saturating_sub(assets_count);
+        download_queue.retain(|req| {
+            if !req.dest_path.exists() {
+                return true;
+            }
+            match &req.expected_hash {
+                Some(h) => verify_file_hash(&req.dest_path, h).is_err(),
+                None => false,
+            }
+        });
         emit_stage(
             "downloading",
             35,
@@ -600,29 +613,39 @@ impl MinecraftManager {
         })
     }
 
-    fn run_java_installer(
+    async fn run_java_installer(
         &self,
         installer_jar: &Path,
         mc_version: &str,
         meta_java_major: Option<u32>,
+        app: Option<&AppHandle>,
     ) -> Result<()> {
         let compat = self.java.check_compatibility(mc_version, meta_java_major);
-        let java_bin = compat.recommended_path.ok_or_else(|| {
-            LauncherError::Java(format!(
-                "Java {}+ is required to run the mod loader installer.",
-                compat.required_major
-            ))
-        })?;
+        let java_bin = match compat.recommended_path {
+            Some(p) => p,
+            None => {
+                self.java
+                    .install_managed_runtime(compat.required_major, &self.downloader, app)
+                    .await?
+                    .path
+            }
+        };
         // Ensure launcher_profiles.json exists (required by official Forge/NeoForge installers).
         let lp_path = self.paths.minecraft.join("launcher_profiles.json");
         if !lp_path.exists() {
             fs::write(&lp_path, r#"{"profiles":{}}"#)?;
         }
-        let status = Command::new(&java_bin)
-            .arg("-jar")
+        let mut cmd = Command::new(&java_bin);
+        cmd.arg("-jar")
             .arg(installer_jar)
             .arg("--installClient")
-            .arg(&self.paths.minecraft)
+            .arg(&self.paths.minecraft);
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000);
+        }
+        let status = cmd
             .status()
             .map_err(|e| LauncherError::Launch(format!("Failed to run loader installer: {e}")))?;
         if !status.success() {
@@ -651,12 +674,12 @@ impl MinecraftManager {
                         Some(p) => p.clone(),
                         None => VersionManager::maven_coord_to_path(&lib.name)?,
                     };
-                    if let Some(url) = &artifact.url {
+                    if let Some(url) = artifact.url.as_deref().filter(|u| !u.trim().is_empty()) {
                         let dest = self.paths.libraries.join(&rel);
                         ensure_under_root(&self.paths.libraries, &dest)?;
                         requests.push(DownloadRequest {
                             label: lib.name.clone(),
-                            url: url.clone(),
+                            url: url.to_string(),
                             dest_path: dest,
                             expected_hash: artifact.sha1.clone(),
                         });
@@ -674,13 +697,15 @@ impl MinecraftManager {
                                     VersionManager::maven_coord_to_path(&lib.name)?
                                 ),
                             };
-                            if let Some(url) = &nat_art.url {
+                            if let Some(url) =
+                                nat_art.url.as_deref().filter(|u| !u.trim().is_empty())
+                            {
                                 let dest = self.paths.libraries.join(&rel);
                                 ensure_under_root(&self.paths.libraries, &dest)?;
                                 natives.push(dest.clone());
                                 requests.push(DownloadRequest {
                                     label: format!("{} ({key})", lib.name),
-                                    url: url.clone(),
+                                    url: url.to_string(),
                                     dest_path: dest,
                                     expected_hash: nat_art.sha1.clone(),
                                 });
@@ -688,7 +713,7 @@ impl MinecraftManager {
                         }
                     }
                 }
-            } else if let Some(base_url) = &lib.url {
+            } else if let Some(base_url) = lib.url.as_deref().filter(|u| !u.trim().is_empty()) {
                 let rel = VersionManager::maven_coord_to_path(&lib.name)?;
                 let url = format!("{}/{}", base_url.trim_end_matches('/'), rel);
                 let dest = self.paths.libraries.join(&rel);
@@ -888,9 +913,9 @@ impl MinecraftManager {
 
         let mut vars: HashMap<&'static str, String> = HashMap::new();
         vars.insert("auth_player_name", session.username.clone());
-        vars.insert("auth_uuid", session.uuid.clone());
+        vars.insert("auth_uuid", session.uuid.replace('-', ""));
         vars.insert("auth_access_token", session.access_token.clone());
-        vars.insert("user_type", "msa".into());
+        vars.insert("user_type", session.user_type.clone());
         vars.insert("version_name", effective_id.clone());
         vars.insert("game_directory", game_dir.to_string_lossy().to_string());
         vars.insert(
@@ -1007,8 +1032,8 @@ impl MinecraftManager {
         })
     }
 
-    /// Launches a Minecraft profile (Vanilla, Fabric, Quilt, Forge, NeoForge) with real
-    /// authenticated session tokens, merged loader metadata, and isolated game directory.
+    /// Launches a Minecraft profile (Vanilla, Fabric, Quilt, Forge, NeoForge) with automatic
+    /// missing-file & managed-Java provisioning, merged loader metadata, and isolated game directory.
     pub async fn launch_profile(
         &self,
         profile: &Profile,
@@ -1017,7 +1042,21 @@ impl MinecraftManager {
         app: Option<&AppHandle>,
     ) -> Result<ActiveGameSession> {
         let session = auth.resolve_launch_session().await?;
-        let effective_id = self.resolve_effective_version_id(profile)?;
+
+        // Auto-install missing version JSON, client JAR, or libraries if needed.
+        let mut effective_id = match self.resolve_effective_version_id(profile) {
+            Ok(id) => id,
+            Err(_) => {
+                self.install_version(
+                    &profile.minecraft_version,
+                    &profile.loader,
+                    profile.loader_version.as_deref(),
+                    app,
+                )
+                .await?
+                .effective_version_id
+            }
+        };
 
         // For Fabric/Quilt, ensure profile JSON exists locally or fetch it.
         if profile.loader.eq_ignore_ascii_case("fabric")
@@ -1062,7 +1101,32 @@ impl MinecraftManager {
             }
         }
 
-        let merged_meta = self.versions.resolve_metadata_chain(&effective_id).await?;
+        let mut merged_meta = self.versions.resolve_metadata_chain(&effective_id).await?;
+        let jar_id = merged_meta
+            .jar
+            .as_deref()
+            .unwrap_or(&profile.minecraft_version);
+        let client_jar = self
+            .paths
+            .versions
+            .join(jar_id)
+            .join(format!("{jar_id}.jar"));
+        let (needed_libs, _) = self.collect_library_downloads(&merged_meta)?;
+        let missing_any_file =
+            !client_jar.exists() || needed_libs.iter().any(|req| !req.dest_path.exists());
+        if missing_any_file {
+            effective_id = self
+                .install_version(
+                    &profile.minecraft_version,
+                    &profile.loader,
+                    profile.loader_version.as_deref(),
+                    app,
+                )
+                .await?
+                .effective_version_id;
+            merged_meta = self.versions.resolve_metadata_chain(&effective_id).await?;
+        }
+
         let java_major = merged_meta.java_version.as_ref().map(|j| j.major_version);
         let java_path = match &profile.java_path {
             Some(p) if !p.trim().is_empty() => {
@@ -1077,16 +1141,20 @@ impl MinecraftManager {
                 }
                 p.clone()
             }
-            _ => self
-                .java
-                .check_compatibility(&profile.minecraft_version, java_major)
-                .recommended_path
-                .ok_or_else(|| {
-                    LauncherError::Java(format!(
-                        "No compatible Java {}+ runtime installed.",
-                        JavaManager::required_java_major(&profile.minecraft_version, java_major)
-                    ))
-                })?,
+            _ => {
+                let compat = self
+                    .java
+                    .check_compatibility(&profile.minecraft_version, java_major);
+                match compat.recommended_path {
+                    Some(path) => path,
+                    None => {
+                        self.java
+                            .install_managed_runtime(compat.required_major, &self.downloader, app)
+                            .await?
+                            .path
+                    }
+                }
+            }
         };
 
         let spec = self.build_launch_command_spec(
@@ -1106,6 +1174,11 @@ impl MinecraftManager {
         cmd.arg(&spec.main_class);
         cmd.args(&spec.game_args);
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000);
+        }
 
         let mut child = cmd
             .spawn()
@@ -1463,6 +1536,7 @@ mod tests {
             uuid: "uuid-1".into(),
             access_token: "token-1".into(),
             xuid: Some("xuid-1".into()),
+            user_type: "msa".into(),
         };
 
         let spec = mgr

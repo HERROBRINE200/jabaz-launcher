@@ -1,12 +1,53 @@
 import { useEffect, useState } from 'react';
-import { Check, Cpu, Download, Gauge, HardDrive, Home, MemoryStick, Play, Sliders } from 'lucide-react';
+import { Check, Download, Gauge, Home, Play, Sliders } from 'lucide-react';
 import { FloatingSubDock, GlassCard, Modal, PageHeader } from '@/components/ui/GlassPrimitives';
 import { useLauncherStore } from '@/store/useLauncherStore';
 import { api, extractErrorMessage, isTauriRuntime } from '@/lib/api';
 import type { PerformancePreset, SettingChange } from '@/types';
 
+const FALLBACK_PRESETS: PerformancePreset[] = [
+  {
+    id: 'low-ram',
+    name: 'Low RAM',
+    summary: 'Compact heap & conservative view distance for smooth stability on 4 GB+ profiles.',
+    ram_min_mb: 1024,
+    ram_max_mb: 2048,
+    jvm_args: '-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=120',
+    render_distance_suggestion: 8,
+    simulation_distance_suggestion: 6,
+    graphics_guidance: ['Fast Clouds & Smooth Lighting OFF', 'Entity Shadows OFF', 'Particles: Decreased'],
+    background_tips: ['Close heavy background apps while gaming'],
+    recommended_mods: ['Sodium', 'Lithium', 'FerriteCore'],
+  },
+  {
+    id: 'balanced',
+    name: 'Balanced',
+    summary: 'Recommended G1GC tuning with crisp render distance for survival & modded play.',
+    ram_min_mb: 2048,
+    ram_max_mb: 4096,
+    jvm_args: '-XX:+UseG1GC -XX:+UnlockExperimentalVMOptions -XX:G1NewSizePercent=20',
+    render_distance_suggestion: 12,
+    simulation_distance_suggestion: 8,
+    graphics_guidance: ['Fancy Graphics', 'Entity Distance 100%', 'Biome Blend 5x5'],
+    background_tips: ['Avoid allocating more than half of total RAM'],
+    recommended_mods: ['Sodium', 'Lithium', 'ImmediatelyFast', 'Entity Culling'],
+  },
+  {
+    id: 'high-fps',
+    name: 'High FPS PvP',
+    summary: 'Low-latency GC pauses and lean frame pacing tuned for competitive PvP & arenas.',
+    ram_min_mb: 3072,
+    ram_max_mb: 6144,
+    jvm_args: '-XX:+UseG1GC -XX:+AlwaysPreTouch -XX:MaxGCPauseMillis=50',
+    render_distance_suggestion: 10,
+    simulation_distance_suggestion: 8,
+    graphics_guidance: ['Fast Leaves', 'Max Framerate: Unlimited / VSync', 'View Bobbing OFF'],
+    background_tips: ['Prefer wired Ethernet for stable PvP ping'],
+    recommended_mods: ['Sodium', 'Lithium', 'FerriteCore', 'ModernFix'],
+  },
+];
+
 export function PerformancePage() {
-  const system = useLauncherStore((s) => s.system);
   const profiles = useLauncherStore((s) => s.profiles);
   const selectedProfileId = useLauncherStore((s) => s.selectedProfileId);
   const setSelectedProfileId = useLauncherStore((s) => s.setSelectedProfileId);
@@ -15,7 +56,9 @@ export function PerformancePage() {
 
   const active = profiles.find((p) => p.id === selectedProfileId) ?? profiles[0] ?? null;
 
-  const [presets, setPresets] = useState<PerformancePreset[]>([]);
+  const [presets, setPresets] = useState<PerformancePreset[]>(() =>
+    isTauriRuntime() ? [] : FALLBACK_PRESETS
+  );
   const [previewPreset, setPreviewPreset] = useState<PerformancePreset | null>(null);
   const [diffs, setDiffs] = useState<SettingChange[]>([]);
 
@@ -42,7 +85,7 @@ export function PerformancePage() {
     <div className="space-y-5">
       <PageHeader
         title="Performance Lab"
-        subtitle="Inspect hardware capacity and preview exact JVM & memory changes before applying any profile preset. No unsafe OS changes are ever performed."
+        subtitle="Configure JVM heap memory and recommended client optimization presets for each profile."
         actions={
           profiles.length > 0 && (
             <select
@@ -60,41 +103,6 @@ export function PerformancePage() {
         }
       />
 
-      {system && (
-        <div className="grid gap-4 sm:grid-cols-3">
-          <GlassCard className="flex items-center gap-3">
-            <Cpu className="h-5 w-5 text-cyan-300" />
-            <div>
-              <p className="text-[11px] uppercase tracking-wider text-zinc-400">CPU</p>
-              <p className="text-sm font-semibold text-zinc-100">{system.cpu_cores} logical cores</p>
-              <p className="truncate text-[11px] text-white0 max-w-[200px]">{system.cpu_brand}</p>
-            </div>
-          </GlassCard>
-          <GlassCard className="flex items-center gap-3">
-            <MemoryStick className="h-5 w-5 text-violet-300" />
-            <div>
-              <p className="text-[11px] uppercase tracking-wider text-zinc-400">System Memory</p>
-              <p className="text-sm font-semibold text-zinc-100">
-                {(system.total_memory_mb / 1024).toFixed(1)} GB total
-              </p>
-              <p className="text-[11px] text-white0">
-                {(system.available_memory_mb / 1024).toFixed(1)} GB available
-              </p>
-            </div>
-          </GlassCard>
-          <GlassCard className="flex items-center gap-3">
-            <HardDrive className="h-5 w-5 text-blue-300" />
-            <div>
-              <p className="text-[11px] uppercase tracking-wider text-zinc-400">Storage</p>
-              <p className="text-sm font-semibold text-zinc-100">
-                {system.disk_available_gb} GB free
-              </p>
-              <p className="text-[11px] text-white0">of {system.disk_total_gb} GB total</p>
-            </div>
-          </GlassCard>
-        </div>
-      )}
-
       <div className="grid gap-4 lg:grid-cols-3">
         {presets.map((preset) => {
           const isActive = active?.performance_preset === preset.id;
@@ -104,7 +112,7 @@ export function PerformancePage() {
                 <div className="flex items-center justify-between">
                   <h3 className="font-display text-lg font-semibold text-white">{preset.name}</h3>
                   {isActive && (
-                    <span className="inline-flex items-center gap-1 rounded-md bg-cyan-400/15 px-2 py-0.5 text-[10px] font-semibold text-cyan-300">
+                    <span className="inline-flex items-center gap-1 rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-white">
                       <Check className="h-3 w-3" /> Active
                     </span>
                   )}
@@ -114,13 +122,13 @@ export function PerformancePage() {
 
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div className="rounded-xl border border-white/[0.06] bg-white/[0.03] p-2.5">
-                  <p className="text-[10px] text-white0">RAM Range</p>
+                  <p className="text-[10px] text-zinc-500">RAM Range</p>
                   <p className="font-mono font-semibold text-zinc-100">
                     {preset.ram_min_mb}–{preset.ram_max_mb} MB
                   </p>
                 </div>
                 <div className="rounded-xl border border-white/[0.06] bg-white/[0.03] p-2.5">
-                  <p className="text-[10px] text-white0">Render / Sim</p>
+                  <p className="text-[10px] text-zinc-500">Render / Sim</p>
                   <p className="font-mono font-semibold text-zinc-100">
                     {preset.render_distance_suggestion} / {preset.simulation_distance_suggestion} chunks
                   </p>
@@ -156,13 +164,6 @@ export function PerformancePage() {
         })}
       </div>
 
-      {!system && !isTauriRuntime() && (
-        <GlassCard className="flex items-center gap-3 text-xs text-zinc-400">
-          <Gauge className="h-4 w-4 text-cyan-300" />
-          Hardware-aware performance presets load from the Rust `sysinfo` backend inside the desktop app.
-        </GlassCard>
-      )}
-
       <Modal
         open={Boolean(previewPreset)}
         title={`Review Changes: ${previewPreset?.name ?? ''}`}
@@ -196,7 +197,7 @@ export function PerformancePage() {
               </div>
             )}
 
-            <p className="text-[11px] text-white0">
+            <p className="text-[11px] text-zinc-500">
               Note: Actual FPS depends on hardware, mods, drivers, and world complexity. JABAZ Launcher does not promise guaranteed FPS gains.
             </p>
 

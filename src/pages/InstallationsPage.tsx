@@ -136,10 +136,10 @@ export function InstallationsPage() {
                       {p.loader_version ? ` ${p.loader_version}` : ''} • {p.ram_min_mb}–{p.ram_max_mb} MB
                     </p>
                   </div>
-                  <span className="text-[11px] text-white0">{formatDate(p.last_played_at)}</span>
+                  <span className="text-[11px] text-zinc-500">{formatDate(p.last_played_at)}</span>
                 </div>
 
-                <p className="truncate font-mono text-[11px] text-white0">{p.game_dir}</p>
+                <p className="truncate font-mono text-[11px] text-zinc-500">{p.game_dir}</p>
 
                 <div className="flex flex-wrap gap-2 pt-1">
                   <button
@@ -256,7 +256,7 @@ export function InstallationsPage() {
                     </span>
                   </div>
                   <p className="font-mono text-xs text-cyan-300">{rt.version}</p>
-                  <p className="truncate font-mono text-[11px] text-white0">{rt.path}</p>
+                  <p className="truncate font-mono text-[11px] text-zinc-500">{rt.path}</p>
                 </GlassCard>
               ))
             )}
