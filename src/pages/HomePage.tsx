@@ -260,7 +260,7 @@ export function HomePage() {
                 {activeAccount ? `Welcome back, ${activeAccount.username}` : 'JABAZ Client'}
               </h1>
               <span className="rounded-md border border-white/15 bg-white/[0.06] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-300">
-                {latestRelease ? `MC ${latestRelease}` : 'v1.2.5'}
+                {latestRelease ? `MC ${latestRelease}` : 'v1.2.6'}
               </span>
             </div>
             <p className="mt-0.5 text-xs text-zinc-400">
@@ -277,7 +277,7 @@ export function HomePage() {
               className="btn-secondary text-xs"
             >
               <UserPlus className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
-              {activeAccount ? `${activeAccount.username}` : 'Login (Cracked / MS)'}
+              {activeAccount ? `${activeAccount.username}` : 'Cracked Login'}
             </button>
 
             {profiles.length > 0 ? (
@@ -332,8 +332,8 @@ export function HomePage() {
             </p>
             <p className="text-[11px] text-[var(--accent-primary)]">
               {activeAccount
-                ? `${activeAccount.account_type === 'microsoft' || activeAccount.entitlement_verified ? 'Microsoft Account' : 'Cracked Account'} • Switch`
-                : 'Click to Login (Cracked / MS)'}
+                ? 'Cracked Account • Switch'
+                : 'Click for Cracked Login'}
             </p>
           </button>
           <div className="sm:pl-4">
@@ -721,11 +721,11 @@ export function HomePage() {
         </form>
       </Modal>
 
-      {/* Quick Cracked / Microsoft Login Modal when profile exists but no account added yet */}
+      {/* Quick Cracked Login Modal when profile exists but no account added yet */}
       <Modal
         open={playerModalOpen}
         title="Cracked Login (Instant Play)"
-        description="Cracked servers, LAN & Singleplayer ke liye username daalo — ya Microsoft Login choose karo."
+        description="Singleplayer, LAN & Cracked servers ke liye apna Minecraft username daalo."
         onClose={() => !launching && setPlayerModalOpen(false)}
       >
         <form onSubmit={handleCreatePlayerAndLaunch} className="space-y-4">
@@ -738,31 +738,19 @@ export function HomePage() {
             placeholder="JabazPlayer"
             className="input-glass"
           />
-          <div className="flex items-center justify-between gap-2 pt-1">
+          <div className="flex justify-end gap-2 pt-1">
             <button
               type="button"
-              onClick={() => {
-                setPlayerModalOpen(false);
-                openLoginModal('microsoft');
-              }}
-              className="text-xs text-[var(--accent-primary)] hover:underline"
+              disabled={launching}
+              onClick={() => setPlayerModalOpen(false)}
+              className="btn-secondary"
             >
-              Use Microsoft Login →
+              Cancel
             </button>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={launching}
-                onClick={() => setPlayerModalOpen(false)}
-                className="btn-secondary"
-              >
-                Cancel
-              </button>
-              <button type="submit" disabled={launching} className="btn-primary">
-                <UserPlus className="h-3.5 w-3.5" />
-                {launching ? 'Launching...' : 'Cracked Login & Play'}
-              </button>
-            </div>
+            <button type="submit" disabled={launching} className="btn-primary">
+              <UserPlus className="h-3.5 w-3.5" />
+              {launching ? 'Launching...' : 'Cracked Login & Play'}
+            </button>
           </div>
         </form>
       </Modal>

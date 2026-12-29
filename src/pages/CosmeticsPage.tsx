@@ -57,7 +57,6 @@ export function CosmeticsPage() {
   const [autoRotate, setAutoRotate] = useState(true);
   const [capeEnabled, setCapeEnabled] = useState(true);
   const [dragOver, setDragOver] = useState(false);
-  const [syncingSkin, setSyncingSkin] = useState(false);
 
   async function load() {
     if (!isTauriRuntime()) return;
@@ -180,23 +179,6 @@ export function CosmeticsPage() {
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {activeAccount?.entitlement_verified && (
-                  <button
-                    type="button"
-                    disabled={syncingSkin}
-                    onClick={async () => {
-                      const url = localPreviewSkin ?? generateMinecraftPresetSkin(selectedSkinPreset);
-                      if (!url) return;
-                      setSyncingSkin(true);
-                      await persistSkinInGame(url, resolveVariantForSave(), true);
-                      setSyncingSkin(false);
-                    }}
-                    className="btn-secondary py-1.5 text-xs"
-                  >
-                    <Check className="h-3.5 w-3.5 text-emerald-400" />
-                    {syncingSkin ? 'Syncing...' : 'Sync to Microsoft'}
-                  </button>
-                )}
                 {localPreviewSkin && (
                   <button
                     onClick={() => {
@@ -487,7 +469,7 @@ export function CosmeticsPage() {
           </div>
 
           <p className="mt-6 text-[11px] text-zinc-500">
-            Selected skin &amp; cape textures automatically generate and enable <code className="font-mono text-zinc-300">JABAZ_Client_Cosmetics.zip</code> inside your game instance on every launch (and Microsoft accounts can also sync live to Mojang servers via &ldquo;Sync to Microsoft&rdquo;).
+            Selected skin &amp; cape textures automatically generate and enable <code className="font-mono text-zinc-300">JABAZ_Client_Cosmetics.zip</code> inside your game instance on every launch — works automatically in Cracked Mode &amp; Singleplayer.
           </p>
         </GlassCard>
 

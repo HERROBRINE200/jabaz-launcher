@@ -257,18 +257,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 <User className="h-2.5 w-2.5" />
               </span>
-              <span>{activeAccount ? activeAccount.username : 'Login'}</span>
+              <span>{activeAccount ? activeAccount.username : 'Cracked Login'}</span>
               {activeAccount && (
-                <span
-                  className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
-                    activeAccount.account_type === 'microsoft' || activeAccount.entitlement_verified
-                      ? 'bg-emerald-500/20 text-emerald-300'
-                      : 'bg-amber-500/20 text-amber-200'
-                  }`}
-                >
-                  {activeAccount.account_type === 'microsoft' || activeAccount.entitlement_verified
-                    ? 'MS'
-                    : 'Cracked'}
+                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-bold uppercase text-amber-200">
+                  Cracked
                 </span>
               )}
             </button>

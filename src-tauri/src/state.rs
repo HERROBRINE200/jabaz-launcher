@@ -70,7 +70,7 @@ impl AppState {
         let secure_storage = Arc::new(SecureStorage::new(paths.keystore.clone()));
 
         let client = Client::builder()
-            .user_agent("JABAZ-Client/1.2.5 (+https://jabaz.local)")
+            .user_agent("JABAZ-Client/1.2.6 (+https://jabaz.local)")
             .connect_timeout(Duration::from_secs(15))
             .timeout(Duration::from_secs(120))
             .build()

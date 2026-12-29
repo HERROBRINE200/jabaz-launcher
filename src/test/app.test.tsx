@@ -14,7 +14,7 @@ describe('JABAZ Client UI & Formatters', () => {
     expect(formatCompactNumber(4200)).toBe('4.2K');
   });
 
-  it('renders JABAZ Client icon rail, Login modal (Cracked & Microsoft), and zero system info', async () => {
+  it('renders JABAZ Client icon rail, Cracked-only Login modal, and zero system info', async () => {
     render(<App />);
     const nav = within(screen.getByRole('navigation', { name: 'Primary Navigation' }));
     for (const label of ['PLAY', 'PROFILES', 'EXPLORE', 'PVP HUD', 'LOOKS', 'SERVERS', 'ACCOUNTS', 'SETTINGS']) {
@@ -27,16 +27,16 @@ describe('JABAZ Client UI & Formatters', () => {
         expect(screen.getByRole('button', { name: /^PLAY$/i })).toBeInTheDocument();
         expect(screen.queryByText(/CPU Load/i)).not.toBeInTheDocument();
         expect(screen.queryByText(/Free Disk/i)).not.toBeInTheDocument();
-        expect(screen.getByRole('button', { name: /^Login \(Cracked \/ MS\)$/i })).toBeInTheDocument();
+        expect(screen.getAllByRole('button', { name: /^Cracked Login$/i }).length).toBeGreaterThanOrEqual(1);
       },
       { timeout: 5000 }
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /^Login \(Cracked \/ MS\)$/i }));
+    fireEvent.click(screen.getAllByRole('button', { name: /^Cracked Login$/i })[0]);
     await waitFor(() => {
-      expect(screen.getByText(/Login to JABAZ Client/i)).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Cracked Login/i })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Microsoft Login/i })).toBeInTheDocument();
+      expect(screen.getByText(/Cracked Login — JABAZ Client/i)).toBeInTheDocument();
+      expect(screen.getByText(/Cracked Mode/i)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Microsoft Login/i })).not.toBeInTheDocument();
     });
   });
 });

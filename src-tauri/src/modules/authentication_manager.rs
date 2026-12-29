@@ -729,41 +729,16 @@ impl AuthenticationManager {
             .find(|a| a.is_active)
             .ok_or_else(|| {
                 LauncherError::Auth(
-                    "Koi active account nahi hai. Accounts mein sign in karo ya Local Player add karo."
-                        .into(),
+                    "Koi active account nahi hai. Pehle Cracked username se login karo.".into(),
                 )
             })?;
 
-        if !active.entitlement_verified {
-            return Ok(LaunchAuthSession {
-                username: active.username,
-                uuid: active.uuid.replace('-', ""),
-                access_token: "0".into(),
-                xuid: Some("0".into()),
-                user_type: "legacy".into(),
-            });
-        }
-
-        let summary = if active.session_expired {
-            self.refresh_account(&active.id).await?
-        } else {
-            active
-        };
-
-        let raw = self
-            .secure_storage
-            .get_secret(&Self::cred_key(&summary.uuid))?
-            .ok_or_else(|| {
-                LauncherError::Auth("Stored session token missing. Please sign in again.".into())
-            })?;
-        let creds: StoredCredentials = serde_json::from_str(&raw)?;
-
         Ok(LaunchAuthSession {
-            username: summary.username,
-            uuid: summary.uuid.replace('-', ""),
-            access_token: creds.mc_access_token,
-            xuid: creds.xuid,
-            user_type: "msa".into(),
+            username: active.username,
+            uuid: active.uuid.replace('-', ""),
+            access_token: "0".into(),
+            xuid: Some("0".into()),
+            user_type: "legacy".into(),
         })
     }
 

@@ -49,7 +49,7 @@ export function AboutPage() {
                 V1 Release
               </span>
             </div>
-            <p className="text-sm font-medium text-[var(--accent-primary)]">Version 1.2.5 • Windows x64 Ready</p>
+            <p className="text-sm font-medium text-[var(--accent-primary)]">Version 1.2.6 • Cracked Edition (Windows x64)</p>
             <p className="mt-1 text-xs text-zinc-400">
               Built with Tauri 2, Rust, SQLite, React, TypeScript, Tailwind CSS & Framer Motion.
             </p>
@@ -95,9 +95,9 @@ export function AboutPage() {
           <ul className="space-y-1 text-zinc-400">
             <li>• Strict frontend/backend IPC separation via Tauri 2 capabilities.</li>
             <li>• OS credential storage with AES-256-GCM encrypted fallback.</li>
-            <li>• Zero plaintext tokens or passwords stored or sent to JS.</li>
-            <li>• HTTPS-only downloads + SHA-1 / SHA-256 / SHA-512 & size verification.</li>
-            <li>• Zip-slip, symlink & zip-bomb guards on all archive extractions.</li>
+            <li>• Instant Cracked-Only login with zero passwords or Client ID setup.</li>
+            <li>• HTTPS-only downloads + SHA-1 / SHA-256 / SHA-512 &amp; size verification.</li>
+            <li>• Zip-slip, symlink &amp; zip-bomb guards on all archive extractions.</li>
             <li>• Canonical Ed25519 signed update manifest + downgrade rejection.</li>
           </ul>
         </GlassCard>
@@ -105,10 +105,10 @@ export function AboutPage() {
         <GlassCard className="space-y-2 text-xs">
           <div className="flex items-center gap-2 font-semibold text-zinc-100">
             <Lock className="h-4 w-4 text-[var(--accent-primary)]" />
-            Compliance & Notice
+            Compliance &amp; Notice
           </div>
           <p className="text-zinc-400 leading-relaxed">
-            JABAZ Client is an independent Minecraft client &amp; launcher and is not affiliated with, endorsed by, or sponsored by Mojang AB, Microsoft Corporation, Modrinth, or CurseForge. Official game files are retrieved strictly from legitimate distribution endpoints and require verified game ownership.
+            JABAZ Client is an independent Cracked-Only Minecraft client &amp; launcher and is not affiliated with, endorsed by, or sponsored by Mojang AB, Microsoft Corporation, Modrinth, or CurseForge. Official assets and modpacks are retrieved from legitimate distribution endpoints with automatic integrity checks.
           </p>
         </GlassCard>
       </div>

@@ -170,8 +170,8 @@ export function PlayPage() {
   const checklist = [
     {
       label: activeAccount
-        ? `${activeAccount.account_type === 'microsoft' || activeAccount.entitlement_verified ? 'Microsoft' : 'Cracked'}: ${activeAccount.username}`
-        : 'Cracked / Microsoft Login ready',
+        ? `Cracked: ${activeAccount.username}`
+        : 'Cracked Login ready',
       ok: Boolean(activeAccount),
       to: '/accounts',
     },
