@@ -20,6 +20,7 @@ import { useLauncherStore, type SkinLayerVisibility } from '@/store/useLauncherS
 import { api, extractErrorMessage, isTauriRuntime, pickFile } from '@/lib/api';
 import {
   generateCapeCardPreview,
+  generateMinecraftPresetSkin,
   generatePresetHeadPreview,
   SKIN_PRESETS,
 } from '@/lib/skinPresets';
@@ -37,6 +38,7 @@ type LooksTab = 'skins' | 'capes' | 'layers';
 
 export function CosmeticsPage() {
   const accounts = useLauncherStore((s) => s.accounts);
+  const refreshAccounts = useLauncherStore((s) => s.refreshAccounts);
   const localPreviewSkin = useLauncherStore((s) => s.localPreviewSkin);
   const setLocalPreviewSkin = useLauncherStore((s) => s.setLocalPreviewSkin);
   const selectedSkinPreset = useLauncherStore((s) => s.selectedSkinPreset);
@@ -55,10 +57,16 @@ export function CosmeticsPage() {
   const [autoRotate, setAutoRotate] = useState(true);
   const [capeEnabled, setCapeEnabled] = useState(true);
   const [dragOver, setDragOver] = useState(false);
+  const [syncingSkin, setSyncingSkin] = useState(false);
 
   async function load() {
     if (!isTauriRuntime()) return;
-    setItems(await api.listCosmetics().catch(() => []));
+    const [cosmeticsList, capeOn] = await Promise.all([
+      api.listCosmetics().catch(() => []),
+      api.getCapeEnabled().catch(() => true),
+    ]);
+    setItems(cosmeticsList);
+    setCapeEnabled(capeOn);
   }
 
   useEffect(() => {
@@ -72,6 +80,33 @@ export function CosmeticsPage() {
     activeAccount?.skin_url ??
     (activeAccount ? `https://mc-heads.net/skin/${encodeURIComponent(activeAccount.username)}` : null);
 
+  function resolveVariantForSave(presetId?: string): string {
+    if (skinModelType === 'slim') return 'slim';
+    if (skinModelType === 'default') return 'classic';
+    const targetPreset = presetId ?? selectedSkinPreset;
+    const found = SKIN_PRESETS.find((p) => p.id === targetPreset);
+    return found?.model === 'slim' ? 'slim' : 'classic';
+  }
+
+  async function persistSkinInGame(dataUrl: string, variant: string, syncMojang = false) {
+    if (!isTauriRuntime() || !dataUrl) return;
+    try {
+      const updated = await api.setActiveSkin(dataUrl, variant, syncMojang);
+      if (updated) {
+        await refreshAccounts();
+      }
+      pushToast({
+        kind: 'success',
+        title: syncMojang ? 'Skin synced to Microsoft & Game!' : 'Skin applied in-game!',
+        message: syncMojang
+          ? 'Official Minecraft profile + local resource pack updated.'
+          : 'Minecraft launch karne par yeh skin auto-apply hogi.',
+      });
+    } catch (err) {
+      pushToast({ kind: 'error', title: 'Skin sync failed', message: extractErrorMessage(err) });
+    }
+  }
+
   async function handleImportCape() {
     try {
       const picked = await pickFile({
@@ -83,7 +118,7 @@ export function CosmeticsPage() {
       await load();
       setCapeEnabled(true);
       setSkinLayer('cape', true);
-      pushToast({ kind: 'success', title: 'Custom cape import ho gaya!' });
+      pushToast({ kind: 'success', title: 'Custom cape imported & applied in-game!' });
     } catch (err) {
       pushToast({ kind: 'error', title: 'Import fail hua', message: extractErrorMessage(err) });
     }
@@ -102,13 +137,10 @@ export function CosmeticsPage() {
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
-        setLocalPreviewSkin(reader.result);
+        const dataUrl = reader.result;
+        setLocalPreviewSkin(dataUrl);
         setAllSkinOuterLayers(true);
-        pushToast({
-          kind: 'success',
-          title: '3D Skin & Outer Layers Ready!',
-          message: 'Sabhi 3D outer layers (Hat, Jacket, Sleeves, Pants) enabled hain.',
-        });
+        void persistSkinInGame(dataUrl, resolveVariantForSave(), false);
       }
     };
     reader.readAsDataURL(file);
@@ -143,15 +175,33 @@ export function CosmeticsPage() {
                 <h1 className="font-display text-lg font-bold text-white">
                   {tab === 'skins' ? 'Skins' : tab === 'capes' ? 'Capes' : '3D Outer Layers'}
                 </h1>
-                <span className="rounded-md border border-white/10 bg-white/[0.05] px-2 py-0.5 text-[10px] text-zinc-400">
-                  Local 3D Studio
+                <span className="rounded-md border border-emerald-400/30 bg-emerald-400/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                  In-Game Sync Active
                 </span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {activeAccount?.entitlement_verified && (
+                  <button
+                    type="button"
+                    disabled={syncingSkin}
+                    onClick={async () => {
+                      const url = localPreviewSkin ?? generateMinecraftPresetSkin(selectedSkinPreset);
+                      if (!url) return;
+                      setSyncingSkin(true);
+                      await persistSkinInGame(url, resolveVariantForSave(), true);
+                      setSyncingSkin(false);
+                    }}
+                    className="btn-secondary py-1.5 text-xs"
+                  >
+                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    {syncingSkin ? 'Syncing...' : 'Sync to Microsoft'}
+                  </button>
+                )}
                 {localPreviewSkin && (
                   <button
                     onClick={() => {
                       setLocalPreviewSkin(null);
+                      if (isTauriRuntime()) void api.clearActiveSkin().catch(() => {});
                       pushToast({ kind: 'info', title: 'Preset skin restored' });
                     }}
                     className="btn-secondary py-1.5 text-xs"
@@ -188,6 +238,10 @@ export function CosmeticsPage() {
                         setLocalPreviewSkin(null);
                         setSelectedSkinPreset(preset.id);
                         setAllSkinOuterLayers(true);
+                        const dataUrl = generateMinecraftPresetSkin(preset.id);
+                        if (dataUrl) {
+                          void persistSkinInGame(dataUrl, resolveVariantForSave(preset.id), false);
+                        }
                       }}
                       className={`glass-card-3d relative flex h-40 flex-col items-center justify-between rounded-2xl border p-4 text-center ${
                         isSelected
@@ -254,6 +308,7 @@ export function CosmeticsPage() {
                   onClick={() => {
                     setCapeEnabled(false);
                     setSkinLayer('cape', false);
+                    if (isTauriRuntime()) void api.setCapeEnabled(false).catch(() => {});
                   }}
                   className={`glass-card-3d relative flex h-44 flex-col items-center justify-between rounded-2xl border p-4 ${
                     !capeEnabled
@@ -292,6 +347,7 @@ export function CosmeticsPage() {
                       onClick={() => {
                         setCapeEnabled(true);
                         setSkinLayer('cape', true);
+                        if (isTauriRuntime()) void api.setCapeEnabled(true).catch(() => {});
                         if (item.id !== 'preview-builtin') {
                           void api
                             .equipCosmetic(item.id)
@@ -329,7 +385,7 @@ export function CosmeticsPage() {
                         </div>
                       )}
                       <div className="flex items-center gap-2">
-                        <span className="text-[10px] text-zinc-400">Local 3D</span>
+                        <span className="text-[10px] text-zinc-400">In-Game Pack</span>
                         {item.asset_path && (
                           <button
                             type="button"
@@ -400,7 +456,11 @@ export function CosmeticsPage() {
                         key={key}
                         type="button"
                         onClick={() => {
-                          if (key === 'cape') setCapeEnabled(!active);
+                          if (key === 'cape') {
+                            const nextCape = !active;
+                            setCapeEnabled(nextCape);
+                            if (isTauriRuntime()) void api.setCapeEnabled(nextCape).catch(() => {});
+                          }
                           setSkinLayer(key, !active);
                         }}
                         className={`flex items-center justify-between rounded-2xl border p-4 text-left transition ${
@@ -427,7 +487,7 @@ export function CosmeticsPage() {
           </div>
 
           <p className="mt-6 text-[11px] text-zinc-500">
-            Note: Uploaded skins &amp; capes are local 3D launcher previews. Multiplayer visibility requires official Mojang skin/cape or a supported cosmetic sync mod.
+            Selected skin &amp; cape textures automatically generate and enable <code className="font-mono text-zinc-300">JABAZ_Client_Cosmetics.zip</code> inside your game instance on every launch (and Microsoft accounts can also sync live to Mojang servers via &ldquo;Sync to Microsoft&rdquo;).
           </p>
         </GlassCard>
 

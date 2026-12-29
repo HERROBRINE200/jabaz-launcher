@@ -95,6 +95,7 @@ export function HomePage() {
   const [quickVersionFilter, setQuickVersionFilter] = useState<'all' | 'release' | 'other'>('all');
   const [quickVersionSearch, setQuickVersionSearch] = useState('');
   const [quickLoader, setQuickLoader] = useState<string>('vanilla');
+  const [quickFpsBoost, setQuickFpsBoost] = useState<boolean>(true);
   const [playerModalOpen, setPlayerModalOpen] = useState(false);
   const [playerNameInput, setPlayerNameInput] = useState('JabazPlayer');
 
@@ -188,7 +189,7 @@ export function HomePage() {
       pushToast({
         kind: 'warning',
         title: 'Desktop App Required',
-        message: 'Minecraft launch karne ke liye JABAZ Launcher V1 desktop app use karo.',
+        message: 'Minecraft launch karne ke liye JABAZ Client desktop app use karo.',
       });
       return;
     }
@@ -202,7 +203,7 @@ export function HomePage() {
       pushToast({
         kind: 'warning',
         title: 'Desktop App Required',
-        message: 'Download & Play ke liye JABAZ Launcher V1 desktop .exe run karo.',
+        message: 'Download & Play ke liye JABAZ Client desktop .exe run karo.',
       });
       return;
     }
@@ -220,6 +221,9 @@ export function HomePage() {
         loader: quickLoader,
         loader_version: report.installation.loader_version ?? undefined,
       });
+      if (quickFpsBoost) {
+        await api.applyMaxFpsToProfile(profile.id, quickLoader !== 'vanilla').catch(() => {});
+      }
       await refreshProfiles();
       setSelectedProfileId(profile.id);
       setQuickSetupOpen(false);
@@ -253,10 +257,10 @@ export function HomePage() {
           <div>
             <div className="flex items-center gap-2.5">
               <h1 className="font-display text-xl font-bold text-white">
-                {activeAccount ? `Welcome back, ${activeAccount.username}` : 'JABAZ Launcher V1'}
+                {activeAccount ? `Welcome back, ${activeAccount.username}` : 'JABAZ Client'}
               </h1>
               <span className="rounded-md border border-white/15 bg-white/[0.06] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-300">
-                {latestRelease ? `MC ${latestRelease}` : 'v1.2.0'}
+                {latestRelease ? `MC ${latestRelease}` : 'v1.2.5'}
               </span>
             </div>
             <p className="mt-0.5 text-xs text-zinc-400">
@@ -688,6 +692,18 @@ export function HomePage() {
               ))}
             </div>
           </div>
+          <label className="flex cursor-pointer items-center justify-between rounded-xl border border-emerald-400/25 bg-emerald-500/[0.07] px-3 py-2 text-xs">
+            <span className="text-zinc-200">
+              <strong className="text-emerald-300">FPS Boost:</strong> Low-lag JVM + Max-FPS options
+              {quickLoader !== 'vanilla' ? ' + Sodium/Lithium' : ''}
+            </span>
+            <input
+              type="checkbox"
+              checked={quickFpsBoost}
+              onChange={(e) => setQuickFpsBoost(e.target.checked)}
+              className="h-4 w-4 accent-emerald-500"
+            />
+          </label>
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"

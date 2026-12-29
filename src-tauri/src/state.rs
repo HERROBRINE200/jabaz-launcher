@@ -70,7 +70,7 @@ impl AppState {
         let secure_storage = Arc::new(SecureStorage::new(paths.keystore.clone()));
 
         let client = Client::builder()
-            .user_agent("JABAZ-Launcher/1.0.0 (+https://jabaz.local)")
+            .user_agent("JABAZ-Client/1.2.5 (+https://jabaz.local)")
             .connect_timeout(Duration::from_secs(15))
             .timeout(Duration::from_secs(120))
             .build()
@@ -139,9 +139,14 @@ impl AppState {
         let updater = UpdateManager::new(client, paths.updates.clone(), secure_storage.clone());
         let discord_rpc = DiscordRpcManager::new();
         let rpc_boot = discord_rpc.clone();
+        let effective_rpc_app_id = if initial_settings.discord_rpc_app_id.trim().is_empty() {
+            DiscordRpcManager::default_app_id()
+        } else {
+            initial_settings.discord_rpc_app_id.clone()
+        };
         let rpc_cfg = DiscordRpcConfig {
             enabled: initial_settings.discord_rpc_enabled,
-            app_id: initial_settings.discord_rpc_app_id.clone(),
+            app_id: effective_rpc_app_id,
             show_profile: initial_settings.discord_rpc_show_profile,
             show_idle: initial_settings.discord_rpc_show_idle,
             large_image_key: initial_settings.discord_rpc_large_image_key.clone(),

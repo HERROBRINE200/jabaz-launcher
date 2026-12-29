@@ -124,7 +124,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
   }, [bootstrap, setInstallBanner, appendGameLog, refreshDownloads, refreshRunningSessions, refreshCrashes, pushToast]);
 
-  const activeProfileName = activeProfile?.name ?? 'JABAZ Launcher';
+  const activeProfileName = activeProfile?.name ?? 'JABAZ Client';
 
   // Update Discord Rich Presence idle activity
   useEffect(() => {
@@ -132,17 +132,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       return;
     }
     const routeMap: Record<string, [string, string]> = {
-      '/home': ['Using JABAZ Launcher V1', 'Now Playing • Ready to Play'],
-      '/play': ['Using JABAZ Launcher V1', `Ready: ${activeProfileName}`],
-      '/mods': ['Using JABAZ Launcher V1', 'Exploring Mods'],
-      '/modpacks': ['Using JABAZ Launcher V1', 'Exploring Modpacks'],
-      '/pvp-client': ['Using JABAZ Launcher V1', 'Customizing PvP HUD'],
-      '/cosmetics': ['Using JABAZ Launcher V1', '3D Skins & Capes Studio'],
-      '/performance': ['Using JABAZ Launcher V1', 'Performance Presets'],
-      '/shaders': ['Using JABAZ Launcher V1', 'Exploring Shaders'],
-      '/servers': ['Using JABAZ Launcher V1', 'Server Manager'],
+      '/home': ['Using JABAZ Client', 'Now Playing • Ready to Play'],
+      '/play': ['Using JABAZ Client', `Ready: ${activeProfileName}`],
+      '/mods': ['Using JABAZ Client', 'Exploring Mods'],
+      '/modpacks': ['Using JABAZ Client', 'Exploring Modpacks'],
+      '/pvp-client': ['Using JABAZ Client', 'Customizing PvP HUD'],
+      '/cosmetics': ['Using JABAZ Client', '3D Skins & Capes Studio'],
+      '/performance': ['Using JABAZ Client', 'Performance Presets'],
+      '/shaders': ['Using JABAZ Client', 'Exploring Shaders'],
+      '/servers': ['Using JABAZ Client', 'Server Manager'],
     };
-    const [details, st] = routeMap[location.pathname] ?? ['Using JABAZ Launcher V1', 'Now Playing'];
+    const [details, st] = routeMap[location.pathname] ?? ['Using JABAZ Client', 'Now Playing'];
     void api.setDiscordActivity(details, st).catch(() => {});
   }, [location.pathname, settings?.discord_rpc_enabled, settings?.discord_rpc_show_idle, activeProfileName]);
 

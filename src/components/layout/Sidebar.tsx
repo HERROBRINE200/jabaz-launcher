@@ -174,7 +174,7 @@ export function Sidebar() {
         />
         <img
           src={jabazLogo}
-          alt="JABAZ Launcher"
+          alt="JABAZ Client"
           className="relative h-10 w-10 rounded-xl border border-white/20 shadow-lg transition-transform duration-200 group-hover:scale-105"
         />
       </NavLink>

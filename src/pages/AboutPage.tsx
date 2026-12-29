@@ -37,19 +37,19 @@ export function AboutPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="About JABAZ Launcher V1" subtitle="Your Minecraft. Your Rules. Your Ecosystem." />
+      <PageHeader title="About JABAZ Client" subtitle="Your Minecraft. Your Rules. Your Ecosystem." />
 
       <GlassCard elevated rimGlow shine className="flex flex-wrap items-center justify-between gap-6 p-7">
         <div className="flex items-center gap-4">
-          <img src={jabazLogo} alt="JABAZ Launcher V1" className="h-16 w-16 rounded-2xl shadow-xl" />
+          <img src={jabazLogo} alt="JABAZ Client" className="h-16 w-16 rounded-2xl shadow-xl" />
           <div>
             <div className="flex items-center gap-2.5">
-              <h2 className="font-display text-2xl font-bold text-white">JABAZ Launcher V1</h2>
+              <h2 className="font-display text-2xl font-bold text-white">JABAZ Client</h2>
               <span className="rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
                 V1 Release
               </span>
             </div>
-            <p className="text-sm font-medium text-[var(--accent-primary)]">Version 1.2.0 • Windows x64 Ready</p>
+            <p className="text-sm font-medium text-[var(--accent-primary)]">Version 1.2.5 • Windows x64 Ready</p>
             <p className="mt-1 text-xs text-zinc-400">
               Built with Tauri 2, Rust, SQLite, React, TypeScript, Tailwind CSS & Framer Motion.
             </p>
@@ -108,7 +108,7 @@ export function AboutPage() {
             Compliance & Notice
           </div>
           <p className="text-zinc-400 leading-relaxed">
-            JABAZ Launcher V1 is an independent Minecraft launcher and is not affiliated with, endorsed by, or sponsored by Mojang AB, Microsoft Corporation, Modrinth, or CurseForge. Official game files are retrieved strictly from legitimate distribution endpoints and require verified game ownership.
+            JABAZ Client is an independent Minecraft client &amp; launcher and is not affiliated with, endorsed by, or sponsored by Mojang AB, Microsoft Corporation, Modrinth, or CurseForge. Official game files are retrieved strictly from legitimate distribution endpoints and require verified game ownership.
           </p>
         </GlassCard>
       </div>

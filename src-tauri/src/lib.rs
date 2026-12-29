@@ -16,7 +16,7 @@ pub fn run() {
         .init();
 
     let app_state =
-        AppState::initialize().expect("Failed to initialize JABAZ Launcher backend state");
+        AppState::initialize().expect("Failed to initialize JABAZ Client backend state");
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -93,6 +93,7 @@ pub fn run() {
             commands::list_performance_presets,
             commands::preview_performance_diff,
             commands::apply_performance_preset,
+            commands::apply_max_fps_to_profile,
             // PvP Client
             commands::list_pvp_presets,
             commands::save_pvp_preset,
@@ -103,6 +104,10 @@ pub fn run() {
             commands::import_custom_cape,
             commands::equip_cosmetic,
             commands::remove_cosmetic,
+            commands::set_active_skin,
+            commands::clear_active_skin,
+            commands::set_cape_enabled,
+            commands::get_cape_enabled,
             // Servers
             commands::list_servers,
             commands::add_server,
@@ -142,5 +147,5 @@ pub fn run() {
             commands::set_discord_idle,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running JABAZ Launcher");
+        .expect("error while running JABAZ Client");
 }

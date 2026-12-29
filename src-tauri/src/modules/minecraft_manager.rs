@@ -940,7 +940,7 @@ impl MinecraftManager {
         );
         vars.insert("classpath", classpath.clone());
         vars.insert("classpath_separator", classpath_separator().to_string());
-        vars.insert("launcher_name", "JABAZ-Launcher".into());
+        vars.insert("launcher_name", "JABAZ-Client".into());
         vars.insert("launcher_version", env!("CARGO_PKG_VERSION").to_string());
         vars.insert(
             "version_type",
@@ -951,7 +951,7 @@ impl MinecraftManager {
         );
         vars.insert("resolution_width", profile.resolution_width.to_string());
         vars.insert("resolution_height", profile.resolution_height.to_string());
-        vars.insert("clientid", "jabaz-launcher".into());
+        vars.insert("clientid", "jabaz-client".into());
         vars.insert(
             "auth_xuid",
             session.xuid.clone().unwrap_or_else(|| "0".into()),
@@ -967,7 +967,7 @@ impl MinecraftManager {
                 "-Xmx{}M",
                 profile.ram_max_mb.max(profile.ram_min_mb.max(512))
             ),
-            "-Dminecraft.launcher.brand=JABAZ-Launcher".to_string(),
+            "-Dminecraft.launcher.brand=JABAZ-Client".to_string(),
             format!("-Dminecraft.launcher.version={}", env!("CARGO_PKG_VERSION")),
         ];
 
@@ -982,9 +982,27 @@ impl MinecraftManager {
             }
         }
 
-        // User-supplied JVM flags
-        for tok in split_shell_args(&profile.jvm_args) {
-            jvm_args.push(tok);
+        // User-supplied JVM flags, or proven low-stutter G1GC FPS tuning by default
+        let custom_jvm = split_shell_args(&profile.jvm_args);
+        if custom_jvm.is_empty() {
+            for flag in [
+                "-XX:+UseG1GC",
+                "-XX:+ParallelRefProcEnabled",
+                "-XX:MaxGCPauseMillis=50",
+                "-XX:+UnlockExperimentalVMOptions",
+                "-XX:+DisableExplicitGC",
+                "-XX:+AlwaysPreTouch",
+                "-XX:G1NewSizePercent=30",
+                "-XX:G1MaxNewSizePercent=40",
+                "-XX:G1HeapRegionSize=8M",
+                "-XX:G1ReservePercent=20",
+                "-XX:InitiatingHeapOccupancyPercent=15",
+                "-XX:G1HeapWastePercent=5",
+            ] {
+                jvm_args.push(flag.to_string());
+            }
+        } else {
+            jvm_args.extend(custom_jvm);
         }
 
         let has_metadata_jvm_cp;
@@ -1370,6 +1388,58 @@ fn split_shell_args(raw: &str) -> Vec<String> {
         args.push(current);
     }
     args
+}
+
+const HIGH_FPS_OPTIONS: &[(&str, &str)] = &[
+    ("enableVsync", "false"),
+    ("maxFps", "260"),
+    ("renderDistance", "8"),
+    ("simulationDistance", "6"),
+    ("biomeBlendRadius", "1"),
+    ("graphicsMode", "0"),
+    ("renderClouds", "\"fast\""),
+    ("entityShadows", "false"),
+    ("particles", "1"),
+    ("mipmapLevels", "2"),
+];
+
+/// Seeds high-FPS default video settings into `<game_dir>/options.txt` ONLY if `options.txt`
+/// does not exist yet so fresh profiles start with VSync OFF and uncapped frame rates.
+pub fn seed_high_fps_options(game_dir: &Path) {
+    let opts_path = game_dir.join("options.txt");
+    if opts_path.exists() {
+        return;
+    }
+    let _ = apply_max_fps_options(game_dir);
+}
+
+/// Applies competitive high-FPS video defaults into `<game_dir>/options.txt` while preserving
+/// keybinds, audio settings, and enabled resource packs.
+pub fn apply_max_fps_options(game_dir: &Path) -> Result<PathBuf> {
+    fs::create_dir_all(game_dir)?;
+    let opts_path = game_dir.join("options.txt");
+    let existing = if opts_path.exists() {
+        fs::read_to_string(&opts_path).unwrap_or_default()
+    } else {
+        String::new()
+    };
+
+    let mut lines: Vec<String> = existing.lines().map(String::from).collect();
+    for (key, val) in HIGH_FPS_OPTIONS {
+        let prefix = format!("{key}:");
+        if let Some(existing_line) = lines.iter_mut().find(|l| l.starts_with(&prefix)) {
+            *existing_line = format!("{key}:{val}");
+        } else {
+            lines.push(format!("{key}:{val}"));
+        }
+    }
+
+    let mut out = lines.join("\n");
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    fs::write(&opts_path, out)?;
+    Ok(opts_path)
 }
 
 #[cfg(test)]

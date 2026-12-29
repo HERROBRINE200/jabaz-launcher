@@ -76,6 +76,13 @@ export function AccountsPage() {
     try {
       const ch = await api.startMicrosoftLogin();
       setChallenge(ch);
+      void navigator.clipboard?.writeText(ch.user_code).catch(() => {});
+      void openExternalUrl(ch.verification_uri).catch(() => {});
+      pushToast({
+        kind: 'info',
+        title: `Code ${ch.user_code} copied!`,
+        message: 'Browser mein Microsoft sign-in page khula hai — code paste karke verify karo.',
+      });
       const account = await api.completeMicrosoftLogin(ch.device_code, ch.interval);
       await refreshAccounts();
       setChallenge(null);
@@ -264,7 +271,7 @@ export function AccountsPage() {
         <GlassCard className="flex items-start gap-3 border-white/10 p-4 text-xs text-zinc-300">
           <Shield className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-primary)]" />
           <span>
-            JABAZ Launcher password kabhi store nahi karta aur tokens JavaScript ko expose nahi karta. Microsoft sign-in official <code className="font-mono text-white">entitlements/mcstore</code> check verify karta hai.
+            JABAZ Client password kabhi store nahi karta aur tokens JavaScript ko expose nahi karta. Microsoft sign-in official <code className="font-mono text-white">entitlements/mcstore</code> check verify karta hai.
           </span>
         </GlassCard>
         <GlassCard className="flex items-start gap-3 border-white/10 p-4 text-xs text-zinc-300">

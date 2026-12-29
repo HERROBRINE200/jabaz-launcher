@@ -2,7 +2,7 @@
   "name": "jabaz-launcher",
   "private": true,
   "version": "1.2.0",
-  "description": "JABAZ Launcher - Your Minecraft. Your Rules. Your Ecosystem.",
+  "description": "JABAZ Client - Your Minecraft. Your Rules. Your Ecosystem.",
   "type": "module",
   "scripts": {
     "dev": "vite",

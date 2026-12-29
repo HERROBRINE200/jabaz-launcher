@@ -189,6 +189,8 @@ export const api = {
     call<SettingChange[]>('preview_performance_diff', { profileId, presetId }),
   applyPerformancePreset: (profileId: string, presetId: string) =>
     call<Profile>('apply_performance_preset', { profileId, presetId }),
+  applyMaxFpsToProfile: (profileId: string, installMods = true) =>
+    call<string>('apply_max_fps_to_profile', { profileId, installMods }),
 
   // PvP Client
   listPvpPresets: () => call<PvpPresetRecord[]>('list_pvp_presets'),
@@ -204,6 +206,11 @@ export const api = {
     call<CosmeticItem>('import_custom_cape', { name, sourcePath, accountUuid }),
   equipCosmetic: (cosmeticId: string) => call<void>('equip_cosmetic', { cosmeticId }),
   removeCosmetic: (cosmeticId: string) => call<void>('remove_cosmetic', { cosmeticId }),
+  setActiveSkin: (pngDataUrl: string, variant: string, syncMojang = false) =>
+    call<AccountSummary | null>('set_active_skin', { pngDataUrl, variant, syncMojang }),
+  clearActiveSkin: () => call<void>('clear_active_skin'),
+  setCapeEnabled: (enabled: boolean) => call<void>('set_cape_enabled', { enabled }),
+  getCapeEnabled: () => call<boolean>('get_cape_enabled'),
 
   // Servers
   listServers: () => call<ServerEntry[]>('list_servers'),
@@ -267,7 +274,7 @@ export const api = {
 
 export async function pickFile(options?: OpenDialogOptions): Promise<string | null> {
   if (!isTauriRuntime()) {
-    throw new Error('File picker is only available inside the JABAZ Launcher desktop app.');
+    throw new Error('File picker is only available inside the JABAZ Client desktop app.');
   }
   const res = await openDialog(options);
   return typeof res === 'string' ? res : null;
@@ -275,7 +282,7 @@ export async function pickFile(options?: OpenDialogOptions): Promise<string | nu
 
 export async function saveFile(options?: SaveDialogOptions): Promise<string | null> {
   if (!isTauriRuntime()) {
-    throw new Error('Save dialog is only available inside the JABAZ Launcher desktop app.');
+    throw new Error('Save dialog is only available inside the JABAZ Client desktop app.');
   }
   const res = await saveDialog(options);
   return typeof res === 'string' ? res : null;

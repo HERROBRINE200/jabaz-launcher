@@ -82,16 +82,24 @@ impl Default for DiscordRpcManager {
 }
 
 impl DiscordRpcManager {
+    pub fn default_app_id() -> String {
+        if let Ok(val) = std::env::var("JABAZ_DISCORD_APP_ID") {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_string();
+            }
+        }
+        option_env!("JABAZ_DISCORD_APP_ID")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or_default()
+            .to_string()
+    }
+
     pub fn new() -> Self {
         let now = Utc::now().timestamp();
-        let env_app_id = std::env::var("JABAZ_DISCORD_APP_ID")
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_default();
-
         let config = DiscordRpcConfig {
-            app_id: env_app_id,
+            app_id: Self::default_app_id(),
             ..DiscordRpcConfig::default()
         };
 
@@ -100,8 +108,8 @@ impl DiscordRpcManager {
                 config,
                 conn: None,
                 mode: PresenceMode::Idle {
-                    details: "In Launcher".into(),
-                    state: "Browsing JABAZ Launcher".into(),
+                    details: "Using JABAZ Client".into(),
+                    state: "Now Playing • Ready to Play".into(),
                     started_at: now,
                 },
                 last_error: None,
@@ -358,7 +366,7 @@ fn build_activity_payload(
                     "timestamps": { "start": started_at },
                     "assets": {
                         "large_image": cfg.large_image_key,
-                        "large_text": "JABAZ Launcher V1"
+                        "large_text": "JABAZ Client"
                     }
                 })
             }
@@ -375,9 +383,9 @@ fn build_activity_payload(
                 "Playing Minecraft".into()
             };
             let state = if cfg.show_profile {
-                format!("{profile_name} ({loader})")
+                format!("{profile_name} ({loader}) • JABAZ Client")
             } else {
-                "Via JABAZ Launcher V1".into()
+                "Via JABAZ Client".into()
             };
             serde_json::json!({
                 "type": 0,
@@ -386,7 +394,7 @@ fn build_activity_payload(
                 "timestamps": { "start": started_at },
                 "assets": {
                     "large_image": cfg.large_image_key,
-                    "large_text": "JABAZ Launcher V1"
+                    "large_text": "JABAZ Client"
                 }
             })
         }
@@ -506,7 +514,7 @@ mod tests {
         );
         assert_eq!(
             payload["args"]["activity"]["state"],
-            "Basic Stream Pack (fabric)"
+            "Basic Stream Pack (fabric) • JABAZ Client"
         );
         assert_eq!(
             payload["args"]["activity"]["timestamps"]["start"],

@@ -61,11 +61,33 @@ export function PerformancePage() {
   );
   const [previewPreset, setPreviewPreset] = useState<PerformancePreset | null>(null);
   const [diffs, setDiffs] = useState<SettingChange[]>([]);
+  const [boosting, setBoosting] = useState(false);
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
     api.listPerformancePresets().then(setPresets).catch(() => {});
   }, []);
+
+  async function handleMaxFpsBoost() {
+    if (!active) {
+      pushToast({ kind: 'warning', title: 'Select a profile first' });
+      return;
+    }
+    if (!isTauriRuntime()) {
+      pushToast({ kind: 'info', title: 'Desktop app required to optimize profile & install FPS mods' });
+      return;
+    }
+    setBoosting(true);
+    try {
+      const msg = await api.applyMaxFpsToProfile(active.id, true);
+      await refreshProfiles();
+      pushToast({ kind: 'success', title: 'Max FPS Boost Applied!', message: msg });
+    } catch (err) {
+      pushToast({ kind: 'error', title: 'FPS boost failed', message: extractErrorMessage(err) });
+    } finally {
+      setBoosting(false);
+    }
+  }
 
   async function openDiff(preset: PerformancePreset) {
     if (!active) {
@@ -85,23 +107,53 @@ export function PerformancePage() {
     <div className="space-y-5">
       <PageHeader
         title="Performance Lab"
-        subtitle="Configure JVM heap memory and recommended client optimization presets for each profile."
+        subtitle="Configure JVM heap memory, low-latency GC, Max-FPS video settings, and Sodium/Lithium FPS mods."
         actions={
-          profiles.length > 0 && (
-            <select
-              value={active?.id ?? ''}
-              onChange={(e) => setSelectedProfileId(e.target.value)}
-              className="input-glass w-auto py-2 text-xs"
+          <div className="flex flex-wrap items-center gap-2">
+            {profiles.length > 0 && (
+              <select
+                value={active?.id ?? ''}
+                onChange={(e) => setSelectedProfileId(e.target.value)}
+                className="input-glass w-auto py-2 text-xs"
+              >
+                {profiles.map((p) => (
+                  <option key={p.id} value={p.id} className="bg-zinc-950">
+                    {p.name} ({p.ram_min_mb}–{p.ram_max_mb} MB)
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              type="button"
+              disabled={boosting || !active}
+              onClick={() => void handleMaxFpsBoost()}
+              className="btn-primary text-xs"
             >
-              {profiles.map((p) => (
-                <option key={p.id} value={p.id} className="bg-zinc-950">
-                  {p.name} ({p.ram_min_mb}–{p.ram_max_mb} MB)
-                </option>
-              ))}
-            </select>
-          )
+              <Sliders className="h-3.5 w-3.5" />
+              {boosting ? 'Optimizing FPS...' : '1-Click Boost FPS'}
+            </button>
+          </div>
         }
       />
+
+      <GlassCard elevated className="flex flex-wrap items-center justify-between gap-4 border-emerald-400/25 bg-emerald-500/[0.06] p-4">
+        <div className="space-y-1">
+          <p className="font-display text-sm font-semibold text-white">
+            JABAZ Client FPS Booster (VSync OFF + Fast Graphics + G1GC + Sodium/Lithium)
+          </p>
+          <p className="text-xs text-zinc-300">
+            Applies low-stutter JVM GC flags, sets <code className="font-mono">options.txt</code> for max frame rate, and installs Sodium, Lithium, FerriteCore &amp; Entity Culling on Fabric/Quilt/NeoForge (Embeddium on Forge).
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={boosting || !active}
+          onClick={() => void handleMaxFpsBoost()}
+          className="btn-primary shrink-0 text-xs"
+        >
+          {boosting ? 'Applying FPS Boost...' : 'Boost Active Profile FPS'}
+        </button>
+      </GlassCard>
 
       <div className="grid gap-4 lg:grid-cols-3">
         {presets.map((preset) => {
@@ -198,7 +250,7 @@ export function PerformancePage() {
             )}
 
             <p className="text-[11px] text-zinc-500">
-              Note: Actual FPS depends on hardware, mods, drivers, and world complexity. JABAZ Launcher does not promise guaranteed FPS gains.
+              Note: Actual FPS depends on hardware, mods, drivers, and world complexity. JABAZ Client optimizes JVM flags, video defaults, and optional performance mods cleanly.
             </p>
 
             <div className="flex justify-end gap-2">

@@ -84,7 +84,7 @@ export function MediaPage() {
         <GlassCard className="flex items-start gap-3 border-cyan-400/20 p-4 text-xs text-zinc-300">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-cyan-300" />
           <span>
-            JABAZ Launcher organizes and backs up existing <code className="font-mono text-cyan-200">.mcpr</code> replay archives created by supported mods such as <strong>ReplayMod</strong>. It does not bundle a fake built-in recorder.
+            JABAZ Client organizes and backs up existing <code className="font-mono text-cyan-200">.mcpr</code> replay archives created by supported mods such as <strong>ReplayMod</strong>. It does not bundle a fake built-in recorder.
           </span>
         </GlassCard>
       )}

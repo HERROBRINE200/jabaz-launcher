@@ -7,9 +7,8 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-const MS_DEVICE_CODE_URL: &str =
-    "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode";
-const MS_TOKEN_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
+const MS_DEVICE_CODE_URL: &str = "https://login.microsoftonline.com/common/oauth2/v2.0/devicecode";
+const MS_TOKEN_URL: &str = "https://login.microsoftonline.com/common/oauth2/v2.0/token";
 const XBL_AUTH_URL: &str = "https://user.auth.xboxlive.com/user/authenticate";
 const XSTS_AUTH_URL: &str = "https://xsts.auth.xboxlive.com/xsts/authorize";
 const MC_LOGIN_URL: &str = "https://api.minecraftservices.com/authentication/login_with_xbox";
@@ -154,8 +153,8 @@ impl AuthenticationManager {
         }
     }
 
-    /// Reads the configured Azure AD application Client ID (either from settings or env var).
-    /// JABAZ Launcher does not hardcode unauthorized third-party Client IDs.
+    /// Reads the configured Azure AD application Client ID (keystore, runtime env, or compile-time env).
+    /// JABAZ Client does not hardcode unauthorized third-party Client IDs.
     pub fn get_client_id(&self) -> Option<String> {
         if let Ok(Some(val)) = self.secure_storage.get_secret("ms_oauth_client_id") {
             let trimmed = val.trim();
@@ -163,24 +162,32 @@ impl AuthenticationManager {
                 return Some(trimmed.to_string());
             }
         }
-        std::env::var("JABAZ_MS_CLIENT_ID")
-            .ok()
-            .map(|s| s.trim().to_string())
+        if let Ok(val) = std::env::var("JABAZ_MS_CLIENT_ID") {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+        option_env!("JABAZ_MS_CLIENT_ID")
+            .map(str::trim)
             .filter(|s| !s.is_empty())
+            .map(String::from)
     }
 
     pub fn set_client_id(&self, client_id: &str) -> Result<()> {
-        let trimmed = client_id.trim();
+        let trimmed = client_id
+            .trim()
+            .trim_matches(|c| c == '"' || c == '\'' || c == '{' || c == '}');
         if trimmed.is_empty() {
             return self.secure_storage.delete_secret("ms_oauth_client_id");
         }
-        if uuid::Uuid::parse_str(trimmed).is_err() {
-            return Err(LauncherError::Validation(
+        let parsed = uuid::Uuid::parse_str(trimmed).map_err(|_| {
+            LauncherError::Validation(
                 "Microsoft Entra / Azure AD Client ID must be a valid GUID/UUID".into(),
-            ));
-        }
+            )
+        })?;
         self.secure_storage
-            .set_secret("ms_oauth_client_id", trimmed)
+            .set_secret("ms_oauth_client_id", &parsed.to_string())
     }
 
     pub fn list_accounts(&self) -> Result<Vec<AccountSummary>> {
@@ -758,6 +765,74 @@ impl AuthenticationManager {
             xuid: creds.xuid,
             user_type: "msa".into(),
         })
+    }
+
+    /// Uploads a 64x64 PNG skin directly to the active Microsoft account's Mojang profile.
+    pub async fn upload_mojang_skin(
+        &self,
+        png_bytes: Vec<u8>,
+        variant: &str,
+    ) -> Result<AccountSummary> {
+        let session = self.resolve_launch_session().await?;
+        if session.user_type != "msa" {
+            return Err(LauncherError::Auth(
+                "Official Mojang skin upload requires a Microsoft account (Cracked skins apply locally via Resource Pack).".into(),
+            ));
+        }
+
+        let norm_variant = if variant.eq_ignore_ascii_case("slim") {
+            "slim"
+        } else {
+            "classic"
+        };
+        let part = reqwest::multipart::Part::bytes(png_bytes)
+            .file_name("skin.png")
+            .mime_str("image/png")
+            .map_err(|e| LauncherError::Internal(format!("Invalid MIME type: {e}")))?;
+        let form = reqwest::multipart::Form::new()
+            .text("variant", norm_variant.to_string())
+            .part("file", part);
+
+        let resp = self
+            .client
+            .post("https://api.minecraftservices.com/minecraft/profile/skins")
+            .bearer_auth(&session.access_token)
+            .multipart(form)
+            .send()
+            .await?;
+
+        if !resp.status().is_success() {
+            let status = resp.status().as_u16();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(LauncherError::Api {
+                status,
+                message: format!("Mojang skin upload failed: {text}"),
+            });
+        }
+
+        let profile: McProfileResponse = resp.json().await?;
+        let skin_url = profile
+            .skins
+            .as_ref()
+            .and_then(|s| {
+                s.iter()
+                    .find(|x| x.state.as_deref() == Some("ACTIVE"))
+                    .or(s.first())
+            })
+            .map(|s| s.url.clone());
+
+        self.db.with_conn(|conn| {
+            conn.execute(
+                "UPDATE accounts SET skin_url = ?1, updated_at = ?2 WHERE uuid = ?3",
+                params![skin_url, Utc::now().to_rfc3339(), profile.id],
+            )?;
+            Ok(())
+        })?;
+
+        self.list_accounts()?
+            .into_iter()
+            .find(|a| a.uuid == profile.id)
+            .ok_or_else(|| LauncherError::NotFound("Updated account not found".into()))
     }
 
     fn cred_key(uuid: &str) -> String {

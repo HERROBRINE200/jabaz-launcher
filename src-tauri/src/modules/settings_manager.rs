@@ -83,7 +83,7 @@ impl LauncherSettings {
             reduce_motion: false,
             update_manifest_url: String::new(),
             discord_rpc_enabled: true,
-            discord_rpc_app_id: String::new(),
+            discord_rpc_app_id: crate::modules::discord_rpc::DiscordRpcManager::default_app_id(),
             discord_rpc_show_profile: true,
             discord_rpc_show_idle: true,
             discord_rpc_large_image_key: "jabaz_logo".into(),

@@ -459,7 +459,7 @@ export function InstallationsPage() {
       <Modal
         open={Boolean(confirmDelete)}
         title="Delete profile?"
-        description="JABAZ Launcher automatically backs up config files into the backups directory before deleting."
+        description="JABAZ Client automatically backs up config files into the backups directory before deleting."
         onClose={() => setConfirmDelete(null)}
         maxWidth="max-w-md"
       >

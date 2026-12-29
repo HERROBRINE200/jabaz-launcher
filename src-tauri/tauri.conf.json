@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "JABAZ Launcher V1",
+  "productName": "JABAZ Client",
   "version": "1.2.0",
   "identifier": "com.jabaz.launcher",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "JABAZ Launcher V1",
+        "title": "JABAZ Client",
         "width": 1340,
         "height": 840,
         "minWidth": 1024,
@@ -39,7 +39,7 @@
       "icons/icon.png"
     ],
     "shortDescription": "Your Minecraft. Your Rules. Your Ecosystem.",
-    "longDescription": "JABAZ Launcher is a modern, secure, modular desktop launcher for Minecraft with Vanilla, Fabric, Forge, NeoForge, and Quilt support, integrated mod and modpack management, Performance Lab, and fair-play JABAZ PvP client configuration.",
+    "longDescription": "JABAZ Client is a modern, secure, modular desktop Minecraft client & launcher with Vanilla, Fabric, Forge, NeoForge, and Quilt support, integrated mod and modpack management, Performance Lab, in-game Cosmetics, and fair-play JABAZ PvP HUD.",
     "category": "Game",
     "copyright": "Copyright © 2026 JABAZ Team",
     "windows": {

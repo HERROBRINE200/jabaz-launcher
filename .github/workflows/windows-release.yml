@@ -59,6 +59,9 @@ jobs:
         run: npx tauri info
 
       - name: Build Windows NSIS installer & executable
+        env:
+          JABAZ_MS_CLIENT_ID: ${{ vars.JABAZ_MS_CLIENT_ID }}
+          JABAZ_DISCORD_APP_ID: ${{ vars.JABAZ_DISCORD_APP_ID }}
         run: npx tauri build --target x86_64-pc-windows-msvc --bundles nsis
 
       - name: Stage release artifacts into release/windows/
@@ -68,11 +71,11 @@ jobs:
           $nsisDir = "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis"
           $setupExe = Get-ChildItem "$nsisDir/*-setup.exe" | Select-Object -First 1
           if (-not $setupExe) { throw "NSIS installer not found in $nsisDir" }
-          Copy-Item $setupExe.FullName "release/windows/JABAZ Launcher V1 Setup.exe"
+          Copy-Item $setupExe.FullName "release/windows/JABAZ Client Setup.exe"
 
           $portableExe = "src-tauri/target/x86_64-pc-windows-msvc/release/jabaz-launcher.exe"
           if (-not (Test-Path $portableExe)) { throw "Portable executable not found at $portableExe" }
-          Copy-Item $portableExe "release/windows/JABAZ Launcher V1.exe"
+          Copy-Item $portableExe "release/windows/JABAZ Client.exe"
 
           Get-FileHash "release/windows/*.exe" -Algorithm SHA256 |
             ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
@@ -83,10 +86,10 @@ jobs:
       - name: Upload Windows Release Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: jabaz-launcher-v1-windows-x64
+          name: jabaz-client-windows-x64
           path: |
-            release/windows/JABAZ Launcher V1 Setup.exe
-            release/windows/JABAZ Launcher V1.exe
+            release/windows/JABAZ Client Setup.exe
+            release/windows/JABAZ Client.exe
             release/windows/SHA256SUMS.txt
           if-no-files-found: error
 
@@ -100,15 +103,15 @@ jobs:
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag `
-              "release/windows/JABAZ Launcher V1 Setup.exe" `
-              "release/windows/JABAZ Launcher V1.exe" `
+              "release/windows/JABAZ Client Setup.exe" `
+              "release/windows/JABAZ Client.exe" `
               "release/windows/SHA256SUMS.txt" `
               --clobber
           } else {
             gh release create $tag `
-              "release/windows/JABAZ Launcher V1 Setup.exe" `
-              "release/windows/JABAZ Launcher V1.exe" `
+              "release/windows/JABAZ Client Setup.exe" `
+              "release/windows/JABAZ Client.exe" `
               "release/windows/SHA256SUMS.txt" `
-              --title "JABAZ Launcher V1 ($tag - Windows x64)" `
-              --notes "Official Windows 10/11 x64 build of JABAZ Launcher V1 built via GitHub Actions MSVC + WebView2. Includes NSIS Setup Installer (JABAZ Launcher V1 Setup.exe), Portable EXE (JABAZ Launcher V1.exe), and SHA256SUMS.txt."
+              --title "JABAZ Client ($tag - Windows x64)" `
+              --notes "Official Windows 10/11 x64 build of JABAZ Client built via GitHub Actions MSVC + WebView2. Includes NSIS Setup Installer (JABAZ Client Setup.exe), Portable EXE (JABAZ Client.exe), and SHA256SUMS.txt."
           }

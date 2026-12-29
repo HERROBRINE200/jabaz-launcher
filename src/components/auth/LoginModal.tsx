@@ -132,6 +132,13 @@ export function LoginModal() {
     try {
       const ch = await api.startMicrosoftLogin();
       setChallenge(ch);
+      void navigator.clipboard?.writeText(ch.user_code).catch(() => {});
+      void openExternalUrl(ch.verification_uri).catch(() => {});
+      pushToast({
+        kind: 'info',
+        title: `Code ${ch.user_code} copied!`,
+        message: 'Browser mein Microsoft page khula hai — code paste karke sign in complete karo.',
+      });
       const account = await api.completeMicrosoftLogin(ch.device_code, ch.interval);
       await refreshAccounts();
       setChallenge(null);
@@ -163,7 +170,7 @@ export function LoginModal() {
   return (
     <Modal
       open={open}
-      title="Login to JABAZ Launcher"
+      title="Login to JABAZ Client"
       description="Apna account choose karo: Cracked Login (instant username) ya Microsoft Login (official online)."
       onClose={() => {
         if (!signingInMs && !loggingInCracked) setLoginModalOpen(false);

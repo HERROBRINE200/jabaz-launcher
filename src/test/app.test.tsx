@@ -4,7 +4,7 @@ import { App } from '@/App';
 import { ALL_NAV_ITEMS } from '@/components/layout/Sidebar';
 import { formatBytes, formatCompactNumber, formatDuration } from '@/lib/format';
 
-describe('JABAZ Launcher UI & Formatters', () => {
+describe('JABAZ Client UI & Formatters', () => {
   it('formats bytes, durations, and compact download counts accurately', () => {
     expect(formatBytes(0)).toBe('0 B');
     expect(formatBytes(1024 * 1024)).toBe('1.0 MB');
@@ -34,7 +34,7 @@ describe('JABAZ Launcher UI & Formatters', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /^Login \(Cracked \/ MS\)$/i }));
     await waitFor(() => {
-      expect(screen.getByText(/Login to JABAZ Launcher/i)).toBeInTheDocument();
+      expect(screen.getByText(/Login to JABAZ Client/i)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /Cracked Login/i })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /Microsoft Login/i })).toBeInTheDocument();
     });

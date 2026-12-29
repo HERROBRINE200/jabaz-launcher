@@ -191,6 +191,11 @@ pub async fn launch_profile(
     quick_connect: Option<String>,
 ) -> Result<ActiveGameSession> {
     let profile = state.profiles.get_profile(&profile_id)?;
+    let game_dir = PathBuf::from(&profile.game_dir);
+    let _ = std::fs::create_dir_all(&game_dir);
+    crate::modules::minecraft_manager::seed_high_fps_options(&game_dir);
+    let _ = state.cosmetics.sync_cosmetics_resource_pack(&game_dir);
+
     let session = state
         .minecraft
         .launch_profile(&profile, &state.auth, quick_connect, Some(&app))
@@ -587,6 +592,53 @@ pub fn apply_performance_preset(
     )
 }
 
+#[tauri::command]
+pub async fn apply_max_fps_to_profile(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    profile_id: String,
+    install_mods: bool,
+) -> Result<String> {
+    let profile = state.profiles.get_profile(&profile_id)?;
+    let _ = apply_performance_preset(state.clone(), profile_id.clone(), "high".into());
+    crate::modules::minecraft_manager::apply_max_fps_options(&PathBuf::from(&profile.game_dir))?;
+
+    let mut installed_names = Vec::new();
+    if install_mods {
+        let loader_lower = profile.loader.to_ascii_lowercase();
+        let fps_slugs: &[&str] = match loader_lower.as_str() {
+            "fabric" | "quilt" => &["sodium", "lithium", "ferrite-core", "entityculling"],
+            "neoforge" => &["sodium", "ferrite-core", "entityculling"],
+            "forge" => &["embeddium", "ferrite-core", "entityculling"],
+            _ => &[],
+        };
+        for slug in fps_slugs {
+            if let Ok(mods) = state
+                .mods
+                .install_modrinth_mod(&profile_id, slug, None, true, Some(&app))
+                .await
+            {
+                for m in mods {
+                    installed_names.push(m.name);
+                }
+            }
+        }
+    }
+
+    if installed_names.is_empty() {
+        Ok(
+            "Applied High-FPS JVM flags + Max-FPS video settings (VSync OFF, Fast graphics)."
+                .into(),
+        )
+    } else {
+        Ok(format!(
+            "Applied High-FPS JVM + video settings + installed {} FPS mod(s): {}.",
+            installed_names.len(),
+            installed_names.join(", ")
+        ))
+    }
+}
+
 // ---------- JABAZ PvP Client ----------
 
 #[tauri::command]
@@ -649,6 +701,36 @@ pub fn equip_cosmetic(state: State<'_, AppState>, cosmetic_id: String) -> Result
 #[tauri::command]
 pub fn remove_cosmetic(state: State<'_, AppState>, cosmetic_id: String) -> Result<()> {
     state.cosmetics.remove_cosmetic(&cosmetic_id)
+}
+
+#[tauri::command]
+pub async fn set_active_skin(
+    state: State<'_, AppState>,
+    png_data_url: String,
+    variant: String,
+    sync_mojang: bool,
+) -> Result<Option<AccountSummary>> {
+    let bytes = state.cosmetics.set_active_skin(&png_data_url, &variant)?;
+    if sync_mojang {
+        let updated = state.auth.upload_mojang_skin(bytes, &variant).await?;
+        return Ok(Some(updated));
+    }
+    Ok(None)
+}
+
+#[tauri::command]
+pub fn clear_active_skin(state: State<'_, AppState>) -> Result<()> {
+    state.cosmetics.clear_active_skin()
+}
+
+#[tauri::command]
+pub fn set_cape_enabled(state: State<'_, AppState>, enabled: bool) -> Result<()> {
+    state.cosmetics.set_cape_enabled(enabled)
+}
+
+#[tauri::command]
+pub fn get_cape_enabled(state: State<'_, AppState>) -> bool {
+    state.cosmetics.is_cape_enabled()
 }
 
 // ---------- Servers ----------

@@ -153,7 +153,7 @@ export function SettingsPage() {
     previewMode === 'playing'
       ? draft.discord_rpc_show_profile
         ? `Minecraft ${activeProfile?.minecraft_version ?? '1.21.4'} (${activeProfile?.loader ?? 'fabric'})`
-        : 'Via JABAZ Launcher'
+        : 'Via JABAZ Client'
       : 'Ready to play';
 
   return (
@@ -386,7 +386,7 @@ export function SettingsPage() {
                 fullWidth
                 checked={draft.discord_rpc_enabled}
                 onChange={(checked) => setDraft({ ...draft, discord_rpc_enabled: checked })}
-                label="Enable Discord Rich Presence (Now Playing JABAZ Launcher V1)"
+                label="Enable Discord Rich Presence (Now Playing JABAZ Client)"
               />
               <GlassSwitch
                 size="sm"
@@ -400,7 +400,7 @@ export function SettingsPage() {
                 fullWidth
                 checked={draft.discord_rpc_show_idle}
                 onChange={(checked) => setDraft({ ...draft, discord_rpc_show_idle: checked })}
-                label="Show Now Playing when using JABAZ Launcher (before game starts)"
+                label="Show Now Playing when using JABAZ Client (before game starts)"
               />
             </div>
 
@@ -462,7 +462,7 @@ export function SettingsPage() {
                 <li>
                   <span className="text-zinc-200">Discord Developer Portal</span> kholein aur{' '}
                   <span className="text-zinc-200">New Application</span> banayein — naam rakhein{' '}
-                  <code className="text-[var(--accent-primary)]">JABAZ Launcher V1</code>.
+                  <code className="text-[var(--accent-primary)]">JABAZ Client</code>.
                 </li>
                 <li>
                   <span className="text-zinc-200">General Information</span> se{' '}
@@ -514,12 +514,12 @@ export function SettingsPage() {
                 <div className="relative h-16 w-16 shrink-0 rounded-xl bg-[#2b2d31] p-1.5 ring-1 ring-white/10">
                   <img
                     src={jabazLogo}
-                    alt="JABAZ Launcher V1"
+                    alt="JABAZ Client"
                     className="h-full w-full rounded-lg object-cover"
                   />
                 </div>
                 <div className="min-w-0 flex-1 space-y-0.5">
-                  <p className="truncate text-sm font-semibold text-white">JABAZ Launcher V1</p>
+                  <p className="truncate text-sm font-semibold text-white">JABAZ Client</p>
                   <p className="truncate text-xs text-[#dbdee1]">{previewTitle}</p>
                   <p className="truncate text-[11px] text-[#b5bac1]">{previewSubtitle}</p>
                   <div className="flex items-center gap-1.5 pt-0.5 text-[11px] font-mono text-[#23a559]">
