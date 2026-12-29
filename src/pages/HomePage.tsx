@@ -1,14 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowUpRight,
+  Check,
   Download,
   Gamepad2,
   Gauge,
   Home,
   Layers,
   Play,
+  RefreshCw,
+  Search,
   ShieldAlert,
   Sparkles,
   UserPlus,
@@ -19,8 +22,50 @@ import { useLauncherStore } from '@/store/useLauncherStore';
 import { api, extractErrorMessage, isTauriRuntime } from '@/lib/api';
 import { formatDate, formatDuration } from '@/lib/format';
 import { SKIN_PRESETS } from '@/lib/skinPresets';
+import type { VersionSummary } from '@/types';
 
-const QUICK_VERSIONS = ['1.21.4', '1.21.1', '1.20.4', '1.20.1', '1.19.4'] as const;
+const FALLBACK_VERSIONS: { id: string; type: string; releaseTime: string }[] = [
+  { id: '26.4.1', type: 'release', releaseTime: '2026-12-01' },
+  { id: '26.3', type: 'release', releaseTime: '2026-09-01' },
+  { id: '26.2', type: 'release', releaseTime: '2026-06-01' },
+  { id: '26.1', type: 'release', releaseTime: '2026-03-01' },
+  { id: '1.21.11', type: 'release', releaseTime: '2025-12-01' },
+  { id: '1.21.10', type: 'release', releaseTime: '2025-10-01' },
+  { id: '1.21.8', type: 'release', releaseTime: '2025-07-01' },
+  { id: '1.21.5', type: 'release', releaseTime: '2025-03-25' },
+  { id: '1.21.4', type: 'release', releaseTime: '2024-12-03' },
+  { id: '1.21.3', type: 'release', releaseTime: '2024-10-23' },
+  { id: '1.21.1', type: 'release', releaseTime: '2024-08-08' },
+  { id: '1.21', type: 'release', releaseTime: '2024-06-13' },
+  { id: '1.20.6', type: 'release', releaseTime: '2024-04-29' },
+  { id: '1.20.4', type: 'release', releaseTime: '2023-12-07' },
+  { id: '1.20.2', type: 'release', releaseTime: '2023-09-21' },
+  { id: '1.20.1', type: 'release', releaseTime: '2023-06-12' },
+  { id: '1.19.4', type: 'release', releaseTime: '2023-03-14' },
+  { id: '1.19.2', type: 'release', releaseTime: '2022-08-05' },
+  { id: '1.18.2', type: 'release', releaseTime: '2022-02-28' },
+  { id: '1.17.1', type: 'release', releaseTime: '2021-07-06' },
+  { id: '1.16.5', type: 'release', releaseTime: '2021-01-15' },
+  { id: '1.15.2', type: 'release', releaseTime: '2020-01-21' },
+  { id: '1.14.4', type: 'release', releaseTime: '2019-07-19' },
+  { id: '1.13.2', type: 'release', releaseTime: '2018-10-22' },
+  { id: '1.12.2', type: 'release', releaseTime: '2017-09-18' },
+  { id: '1.11.2', type: 'release', releaseTime: '2016-12-21' },
+  { id: '1.10.2', type: 'release', releaseTime: '2016-06-23' },
+  { id: '1.9.4', type: 'release', releaseTime: '2016-05-10' },
+  { id: '1.8.9', type: 'release', releaseTime: '2015-12-09' },
+  { id: '1.7.10', type: 'release', releaseTime: '2014-06-26' },
+  { id: '1.6.4', type: 'release', releaseTime: '2013-09-19' },
+  { id: '1.5.2', type: 'release', releaseTime: '2013-05-02' },
+  { id: '1.4.7', type: 'release', releaseTime: '2013-01-09' },
+  { id: '1.3.2', type: 'release', releaseTime: '2012-08-16' },
+  { id: '1.2.5', type: 'release', releaseTime: '2012-04-04' },
+  { id: '1.1', type: 'release', releaseTime: '2012-01-12' },
+  { id: '1.0', type: 'release', releaseTime: '2011-11-18' },
+  { id: 'b1.7.3', type: 'old_beta', releaseTime: '2011-07-08' },
+  { id: 'a1.2.6', type: 'old_alpha', releaseTime: '2010-12-03' },
+  { id: 'rd-132211', type: 'old_alpha', releaseTime: '2009-05-13' },
+];
 const QUICK_LOADERS = ['vanilla', 'fabric', 'forge', 'neoforge', 'quilt'] as const;
 
 export function HomePage() {
@@ -43,8 +88,12 @@ export function HomePage() {
 
   const [launching, setLaunching] = useState(false);
   const [latestRelease, setLatestRelease] = useState<string | null>(null);
+  const [manifestVersions, setManifestVersions] = useState<VersionSummary[]>([]);
+  const [loadingManifest, setLoadingManifest] = useState(false);
   const [quickSetupOpen, setQuickSetupOpen] = useState(false);
   const [quickVersion, setQuickVersion] = useState<string>('1.21.4');
+  const [quickVersionFilter, setQuickVersionFilter] = useState<'all' | 'release' | 'other'>('all');
+  const [quickVersionSearch, setQuickVersionSearch] = useState('');
   const [quickLoader, setQuickLoader] = useState<string>('vanilla');
   const [playerModalOpen, setPlayerModalOpen] = useState(false);
   const [playerNameInput, setPlayerNameInput] = useState('JabazPlayer');
@@ -65,13 +114,49 @@ export function HomePage() {
     activeAccount?.skin_url ??
     (activeAccount ? `https://mc-heads.net/skin/${encodeURIComponent(activeAccount.username)}` : null);
 
-  useEffect(() => {
+  async function loadQuickVersions(force = false) {
     if (!isTauriRuntime()) return;
-    api
-      .fetchVersionManifest(false)
-      .then((cat) => setLatestRelease(cat.latest.release))
-      .catch(() => {});
+    setLoadingManifest(true);
+    try {
+      const cat = await api.fetchVersionManifest(force);
+      setLatestRelease(cat.latest.release);
+      setManifestVersions(cat.versions);
+      if (cat.latest.release) {
+        setQuickVersion((prev) => (prev === '1.21.4' ? cat.latest.release : prev));
+      }
+    } catch {
+      // keep fallback list if offline
+    } finally {
+      setLoadingManifest(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadQuickVersions(false);
   }, []);
+
+  const allVersionsList = useMemo(() => {
+    if (manifestVersions.length > 0) {
+      return manifestVersions;
+    }
+    return FALLBACK_VERSIONS.map((v) => ({
+      ...v,
+      url: '',
+      sha1: null,
+      installed: false,
+      java_major: null,
+    }));
+  }, [manifestVersions]);
+
+  const filteredQuickVersions = useMemo(() => {
+    const q = quickVersionSearch.trim().toLowerCase();
+    return allVersionsList.filter((v) => {
+      if (quickVersionFilter === 'release' && v.type !== 'release') return false;
+      if (quickVersionFilter === 'other' && v.type === 'release') return false;
+      if (q && !v.id.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [allVersionsList, quickVersionFilter, quickVersionSearch]);
 
   async function launchProfileId(profileId: string, label: string, version: string) {
     setLaunching(true);
@@ -463,8 +548,9 @@ export function HomePage() {
       <Modal
         open={quickSetupOpen}
         title="Quick Install & Launch Minecraft"
-        description="Version & loader select karo — Java aur game files automatically download hokar launch ho jayenge."
+        description="Latest se lekar oldest tak koi bhi Minecraft version & loader select karo — auto-download hokar launch ho jayega."
         onClose={() => !launching && setQuickSetupOpen(false)}
+        maxWidth="max-w-xl"
       >
         <form onSubmit={handleQuickSetupAndLaunch} className="space-y-4">
           {!activeAccount && (
@@ -483,23 +569,104 @@ export function HomePage() {
               />
             </div>
           )}
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-zinc-300">Minecraft Version</label>
-            <div className="flex flex-wrap gap-2">
-              {QUICK_VERSIONS.map((v) => (
-                <button
-                  key={v}
-                  type="button"
-                  onClick={() => setQuickVersion(v)}
-                  className={`rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
-                    quickVersion === v
-                      ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-white'
-                      : 'border-white/10 bg-white/[0.04] text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  {v}
-                </button>
-              ))}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-medium text-zinc-300">
+                Minecraft Version:{' '}
+                <span className="ml-1 rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-0.5 font-mono text-[11px] font-bold text-white">
+                  {quickVersion}
+                </span>
+              </label>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] text-zinc-400">
+                  {filteredQuickVersions.length} versions (Latest → Oldest)
+                </span>
+                {isTauriRuntime() && (
+                  <button
+                    type="button"
+                    onClick={() => void loadQuickVersions(true)}
+                    disabled={loadingManifest}
+                    className="btn-secondary p-1.5 text-[11px]"
+                    title="Refresh official version list"
+                    aria-label="Refresh version list"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${loadingManifest ? 'animate-spin' : ''}`} />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative flex-1 min-w-[180px]">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+                <input
+                  value={quickVersionSearch}
+                  onChange={(e) => setQuickVersionSearch(e.target.value)}
+                  placeholder="Search version (e.g. 26.4.1, 1.21.4, 1.16.5, 1.8.9, 1.0)..."
+                  className="input-glass pl-8 py-2 text-xs"
+                />
+              </div>
+              <div className="flex rounded-xl border border-white/10 bg-black/40 p-1">
+                {([
+                  { id: 'all', label: 'All' },
+                  { id: 'release', label: 'Releases' },
+                  { id: 'other', label: 'Snapshots / Old' },
+                ] as const).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setQuickVersionFilter(tab.id)}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
+                      quickVersionFilter === tab.id
+                        ? 'bg-[var(--accent-primary)] text-white'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="max-h-52 space-y-1 overflow-y-auto rounded-xl border border-white/[0.08] bg-black/35 p-1.5">
+              {filteredQuickVersions.length === 0 ? (
+                <p className="py-6 text-center text-xs text-zinc-500">
+                  No versions matched &ldquo;{quickVersionSearch}&rdquo;
+                </p>
+              ) : (
+                filteredQuickVersions.map((v) => {
+                  const selected = quickVersion === v.id;
+                  const isLatestRel = latestRelease ? v.id === latestRelease : v.id === allVersionsList[0]?.id;
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => setQuickVersion(v.id)}
+                      className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs transition ${
+                        selected
+                          ? 'border border-[var(--accent-border)] bg-[var(--accent-soft)] text-white'
+                          : 'border border-transparent text-zinc-300 hover:bg-white/[0.06] hover:text-white'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <span className="font-mono font-semibold">{v.id}</span>
+                        <span className="rounded bg-white/[0.08] px-1.5 py-0.5 text-[10px] uppercase text-zinc-400">
+                          {v.type}
+                        </span>
+                        {isLatestRel && (
+                          <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-emerald-300">
+                            Latest
+                          </span>
+                        )}
+                      </span>
+                      <span className="flex items-center gap-2 text-[11px] text-zinc-500">
+                        <span>{formatDate(v.releaseTime)}</span>
+                        {selected && <Check className="h-3.5 w-3.5 text-[var(--accent-primary)]" />}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
             </div>
           </div>
           <div>

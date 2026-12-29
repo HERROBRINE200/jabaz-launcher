@@ -469,7 +469,7 @@ impl MinecraftManager {
                     .join("objects")
                     .join(prefix)
                     .join(&obj.hash);
-                if dest.exists() {
+                if dest.exists() && verify_file_hash(&dest, &obj.hash).is_ok() {
                     assets_count += 1;
                     continue;
                 }
@@ -486,8 +486,11 @@ impl MinecraftManager {
             }
         }
 
-        let libraries_count = download_queue.len().saturating_sub(assets_count);
+        let mut seen_dests = HashSet::new();
         download_queue.retain(|req| {
+            if !seen_dests.insert(req.dest_path.clone()) {
+                return false;
+            }
             if !req.dest_path.exists() {
                 return true;
             }
@@ -496,6 +499,10 @@ impl MinecraftManager {
                 None => false,
             }
         });
+        let libraries_count = download_queue
+            .iter()
+            .filter(|r| !r.dest_path.starts_with(&self.paths.assets))
+            .count();
         emit_stage(
             "downloading",
             35,

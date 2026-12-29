@@ -89,6 +89,7 @@ pub struct DownloadEngine {
     db: Database,
     max_concurrent: Arc<Mutex<usize>>,
     tokens: Arc<Mutex<HashMap<String, CancellationToken>>>,
+    path_locks: Arc<Mutex<HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>>,
 }
 
 struct ProgressUpdate<'a> {
@@ -111,7 +112,16 @@ impl DownloadEngine {
             db,
             max_concurrent: Arc::new(Mutex::new(max_concurrent.clamp(1, 16))),
             tokens: Arc::new(Mutex::new(HashMap::new())),
+            path_locks: Arc::new(Mutex::new(HashMap::new())),
         }
+    }
+
+    fn lock_for_path(&self, path: &Path) -> Arc<tokio::sync::Mutex<()>> {
+        let mut guard = self.path_locks.lock().unwrap_or_else(|e| e.into_inner());
+        guard
+            .entry(path.to_path_buf())
+            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+            .clone()
     }
 
     pub fn set_max_concurrent(&self, limit: usize) {
@@ -298,10 +308,16 @@ impl DownloadEngine {
         // Validate URL scheme strictly (HTTPS only to prevent MITM tampering).
         crate::modules::launcher_core::ensure_https_url(&req.url)?;
 
+        let path_lock = self.lock_for_path(&req.dest_path);
+        let _path_guard = path_lock.lock().await;
+
         // Fast path: skip if destination exists and hash matches.
         if req.dest_path.exists() {
             if let Some(ref hash) = req.expected_hash {
                 if verify_file_hash(&req.dest_path, hash).is_ok() {
+                    if let Some(ref id) = existing_task_id {
+                        let _ = self.update_status(id, DownloadStatus::Completed, None);
+                    }
                     return Ok(req.dest_path);
                 }
             }
@@ -377,6 +393,16 @@ impl DownloadEngine {
             fs::create_dir_all(parent)?;
         }
 
+        // If a previous download finished writing `.part` and passed SHA verification, promote it directly.
+        if part_path.exists() {
+            if let Some(ref expected) = req.expected_hash {
+                if verify_file_hash(&part_path, expected).is_ok() {
+                    Self::promote_part_file(&part_path, &req.dest_path)?;
+                    return Ok(req.dest_path.clone());
+                }
+            }
+        }
+
         let max_attempts: u32 = 3;
         let mut last_err: Option<LauncherError> = None;
 
@@ -391,8 +417,13 @@ impl DownloadEngine {
                 Ok(final_path) => return Ok(final_path),
                 Err(LauncherError::Cancelled) => return Err(LauncherError::Cancelled),
                 Err(err) => {
-                    // On hash mismatch, delete corrupt partial file before retrying.
-                    if matches!(err, LauncherError::HashMismatch { .. }) {
+                    // Delete corrupt, mismatched, or out-of-range (HTTP 416) `.part` file before retrying cleanly from byte 0.
+                    if matches!(
+                        err,
+                        LauncherError::HashMismatch { .. }
+                            | LauncherError::Api { status: 416, .. }
+                            | LauncherError::Network(_)
+                    ) {
                         let _ = fs::remove_file(&part_path);
                     }
                     last_err = Some(err);
@@ -417,9 +448,12 @@ impl DownloadEngine {
         token: &CancellationToken,
         app: Option<&AppHandle>,
     ) -> Result<PathBuf> {
-        let existing_len = if part_path.exists() {
+        let mut existing_len = if attempt == 1 && part_path.exists() {
             fs::metadata(part_path)?.len()
         } else {
+            if part_path.exists() {
+                let _ = fs::remove_file(part_path);
+            }
             0
         };
 
@@ -428,8 +462,19 @@ impl DownloadEngine {
             request = request.header(header::RANGE, format!("bytes={existing_len}-"));
         }
 
-        let response = request.send().await?;
-        let status = response.status();
+        let mut response = request.send().await?;
+        let mut status = response.status();
+
+        // Handle HTTP 416 (Range Not Satisfiable) or invalid Range on stale `.part` files by discarding `.part`
+        // and immediately re-downloading cleanly from byte 0 without a Range header.
+        if existing_len > 0 && (status.as_u16() == 416 || status.as_u16() == 400) {
+            drop(response);
+            let _ = fs::remove_file(part_path);
+            existing_len = 0;
+            response = self.client.get(&req.url).send().await?;
+            status = response.status();
+        }
+
         if !status.is_success() && status.as_u16() != 206 {
             return Err(LauncherError::Api {
                 status: status.as_u16(),
@@ -544,10 +589,7 @@ impl DownloadEngine {
             verify_file_hash(part_path, expected)?;
         }
 
-        if req.dest_path.exists() {
-            let _ = fs::remove_file(&req.dest_path);
-        }
-        fs::rename(part_path, &req.dest_path)?;
+        Self::promote_part_file(part_path, &req.dest_path)?;
 
         self.update_progress(ProgressUpdate {
             id: task_id,
@@ -561,6 +603,17 @@ impl DownloadEngine {
         });
 
         Ok(req.dest_path.clone())
+    }
+
+    fn promote_part_file(part_path: &Path, dest_path: &Path) -> Result<()> {
+        if dest_path.exists() {
+            let _ = fs::remove_file(dest_path);
+        }
+        if fs::rename(part_path, dest_path).is_err() {
+            fs::copy(part_path, dest_path)?;
+            let _ = fs::remove_file(part_path);
+        }
+        Ok(())
     }
 
     /// Downloads a batch of files concurrently honoring `max_concurrent`.
@@ -632,7 +685,10 @@ impl DownloadEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sha1::{Digest, Sha1};
     use tempfile::tempdir;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
 
     #[tokio::test]
     async fn rejects_insecure_http_downloads_and_persists_cancel() {
@@ -656,5 +712,63 @@ mod tests {
         let updated = engine.list_downloads().unwrap();
         assert_eq!(updated[0].status, DownloadStatus::Cancelled);
         assert_eq!(engine.clear_completed().unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn recovers_from_http_416_stale_part_file() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let payload = b"minecraft-asset-binary-payload";
+        let expected_sha1 = format!("{:x}", Sha1::digest(payload));
+
+        tokio::spawn(async move {
+            for _ in 0..2 {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    break;
+                };
+                let mut buf = [0u8; 2048];
+                let n = sock.read(&mut buf).await.unwrap_or(0);
+                let req_str = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
+                if req_str.contains("range:") {
+                    let resp = "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                } else {
+                    let hdr = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        payload.len()
+                    );
+                    let _ = sock.write_all(hdr.as_bytes()).await;
+                    let _ = sock.write_all(payload).await;
+                }
+            }
+        });
+
+        let dir = tempdir().unwrap();
+        let db = Database::in_memory().unwrap();
+        let engine = DownloadEngine::new(Client::new(), db, 2);
+        let dest = dir.path().join("a27a9485");
+        let stale_part = dest.with_extension("bin.part");
+        // Simulate stale full-size/oversized `.part` file left on disk triggering 416 when Range is sent.
+        fs::write(
+            &stale_part,
+            b"stale-corrupted-part-bytes-longer-than-expected",
+        )
+        .unwrap();
+
+        let req = DownloadRequest {
+            label: "Asset a27a9485".into(),
+            url: format!("http://{addr}/a2/a27a9485"),
+            dest_path: dest.clone(),
+            expected_hash: Some(expected_sha1),
+        };
+        let task = engine.register_task(&req).unwrap();
+        let cancel = CancellationToken::new();
+        let out = engine
+            .download_with_retry(&task.id, &req, &cancel, None)
+            .await
+            .unwrap();
+        assert_eq!(out, dest);
+        assert_eq!(fs::read(&dest).unwrap(), payload);
+        assert!(!stale_part.exists());
     }
 }

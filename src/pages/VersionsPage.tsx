@@ -64,8 +64,7 @@ export function VersionsPage() {
   const filtered = useMemo(() => {
     return versions
       .filter((v) => (typeFilter === 'all' ? true : v.type === typeFilter))
-      .filter((v) => v.id.toLowerCase().includes(search.toLowerCase()))
-      .slice(0, 80);
+      .filter((v) => v.id.toLowerCase().includes(search.toLowerCase()));
   }, [versions, typeFilter, search]);
 
   async function handleInstallAndCreate() {
