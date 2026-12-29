@@ -1,2 +1,2 @@
-261eee8b48658a48c75daeec96800a7b7c1d2350dbf1beda040f84e9f5e06d70  JABAZ-Launcher-Portable-x64.exe
-ef972011aa71db27035601f1e5d56c1481730262d1088ea710adc752b3b84131  JABAZ-Launcher-Setup-x64.exe
+a32e446f4bb1b8da4c90dff5303a8e24af9df50e4b8da6ff2ba5ce204b963614  JABAZ Launcher V1 Setup.exe
+6a10f08790a1c79b4fc833b3e8e0d9d14a09990e22ff2a6b49d0d6664a7cff86  JABAZ Launcher V1.exe
