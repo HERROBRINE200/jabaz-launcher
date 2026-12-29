@@ -1,4 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
+import { open as openDialog, save as saveDialog, type OpenDialogOptions, type SaveDialogOptions } from '@tauri-apps/plugin-dialog';
+import { openUrl as openExternalTauriUrl } from '@tauri-apps/plugin-opener';
 import type {
   AccountSummary,
   ActiveGameSession,
@@ -258,3 +260,27 @@ export const api = {
     call<void>('set_discord_activity', { details, activityState }),
   setDiscordIdle: () => call<void>('set_discord_idle'),
 };
+
+export async function pickFile(options?: OpenDialogOptions): Promise<string | null> {
+  if (!isTauriRuntime()) {
+    throw new Error('File picker is only available inside the JABAZ Launcher desktop app.');
+  }
+  const res = await openDialog(options);
+  return typeof res === 'string' ? res : null;
+}
+
+export async function saveFile(options?: SaveDialogOptions): Promise<string | null> {
+  if (!isTauriRuntime()) {
+    throw new Error('Save dialog is only available inside the JABAZ Launcher desktop app.');
+  }
+  const res = await saveDialog(options);
+  return typeof res === 'string' ? res : null;
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await openExternalTauriUrl(url);
+  } else if (typeof window !== 'undefined') {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+}

@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
-import { Archive, Film, FolderOpen, Image as ImageIcon, Info } from 'lucide-react';
-import { EmptyState, GlassCard, Modal, PageHeader } from '@/components/ui/GlassPrimitives';
+import { useCallback, useEffect, useState } from 'react';
+import { Archive, Film, FolderOpen, Image as ImageIcon, Info, Server } from 'lucide-react';
+import { EmptyState, FloatingSubDock, GlassCard, GlassTabs, Modal, PageHeader } from '@/components/ui/GlassPrimitives';
 import { useLauncherStore } from '@/store/useLauncherStore';
 import { api, extractErrorMessage, isTauriRuntime } from '@/lib/api';
 import { formatBytes, formatDate } from '@/lib/format';
@@ -16,7 +16,7 @@ export function MediaPage() {
   const [replays, setReplays] = useState<MediaItem[]>([]);
   const [preview, setPreview] = useState<MediaItem | null>(null);
 
-  async function refresh() {
+  const refresh = useCallback(async () => {
     if (!isTauriRuntime()) return;
     const pid = filterProfile === 'all' ? undefined : filterProfile;
     const [ss, rp] = await Promise.all([
@@ -25,11 +25,11 @@ export function MediaPage() {
     ]);
     setScreenshots(ss);
     setReplays(rp);
-  }
+  }, [filterProfile]);
 
   useEffect(() => {
     void refresh();
-  }, [filterProfile]);
+  }, [refresh]);
 
   const items = tab === 'screenshots' ? screenshots : replays;
 
@@ -45,9 +45,9 @@ export function MediaPage() {
               onChange={(e) => setFilterProfile(e.target.value)}
               className="input-glass w-auto py-2 text-xs"
             >
-              <option value="all" className="bg-obsidian-900">All profiles</option>
+              <option value="all" className="bg-zinc-950">All profiles</option>
               {profiles.map((p) => (
-                <option key={p.id} value={p.id} className="bg-obsidian-900">
+                <option key={p.id} value={p.id} className="bg-zinc-950">
                   {p.name}
                 </option>
               ))}
@@ -67,30 +67,21 @@ export function MediaPage() {
                 <Archive className="h-3.5 w-3.5" /> Backup
               </button>
             )}
-            <div className="flex rounded-xl border border-white/10 bg-white/[0.04] p-1">
-              <button
-                onClick={() => setTab('screenshots')}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
-                  tab === 'screenshots' ? 'bg-cyan-400/20 text-cyan-200' : 'text-slate-400'
-                }`}
-              >
-                Screenshots ({screenshots.length})
-              </button>
-              <button
-                onClick={() => setTab('replays')}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
-                  tab === 'replays' ? 'bg-cyan-400/20 text-cyan-200' : 'text-slate-400'
-                }`}
-              >
-                Replays ({replays.length})
-              </button>
-            </div>
+            <GlassTabs
+              layoutId="media-tabs"
+              value={tab}
+              onChange={setTab}
+              tabs={[
+                { id: 'screenshots', label: 'Screenshots', badge: screenshots.length },
+                { id: 'replays', label: 'Replays', badge: replays.length },
+              ]}
+            />
           </>
         }
       />
 
       {tab === 'replays' && (
-        <GlassCard className="flex items-start gap-3 border-cyan-400/20 p-4 text-xs text-slate-300">
+        <GlassCard className="flex items-start gap-3 border-cyan-400/20 p-4 text-xs text-zinc-300">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-cyan-300" />
           <span>
             JABAZ Launcher organizes and backs up existing <code className="font-mono text-cyan-200">.mcpr</code> replay archives created by supported mods such as <strong>ReplayMod</strong>. It does not bundle a fake built-in recorder.
@@ -119,18 +110,18 @@ export function MediaPage() {
                   className="aspect-video w-full rounded-xl object-cover"
                 />
               ) : (
-                <div className="flex aspect-video w-full items-center justify-center rounded-xl bg-white/[0.04] text-slate-500">
+                <div className="flex aspect-video w-full items-center justify-center rounded-xl bg-white/[0.04] text-white0">
                   <ImageIcon className="h-6 w-6" />
                 </div>
               )}
               <div className="flex items-center justify-between gap-2 text-xs">
                 <div className="min-w-0">
-                  <p className="truncate font-medium text-slate-100">{item.file_name}</p>
-                  <p className="text-[11px] text-slate-400">
+                  <p className="truncate font-medium text-zinc-100">{item.file_name}</p>
+                  <p className="text-[11px] text-zinc-400">
                     {item.profile_name} • {formatDate(item.modified_at)}
                   </p>
                 </div>
-                <span className="font-mono text-[10px] text-slate-500">{formatBytes(item.size_bytes)}</span>
+                <span className="font-mono text-[10px] text-white0">{formatBytes(item.size_bytes)}</span>
               </div>
             </GlassCard>
           ))}
@@ -140,8 +131,8 @@ export function MediaPage() {
           {items.map((item) => (
             <GlassCard key={item.id} className="flex items-center justify-between gap-4">
               <div>
-                <p className="font-display text-sm font-semibold text-slate-100">{item.file_name}</p>
-                <p className="text-xs text-slate-400">
+                <p className="font-display text-sm font-semibold text-zinc-100">{item.file_name}</p>
+                <p className="text-xs text-zinc-400">
                   {item.profile_name} • {formatBytes(item.size_bytes)} • {formatDate(item.modified_at)}
                 </p>
               </div>
@@ -174,7 +165,7 @@ export function MediaPage() {
                 className="max-h-[65vh] w-full rounded-xl object-contain bg-black/50"
               />
             )}
-            <div className="flex items-center justify-between text-xs text-slate-400">
+            <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>{preview.profile_name} • {formatBytes(preview.size_bytes)}</span>
               <button
                 onClick={() => {
@@ -189,6 +180,14 @@ export function MediaPage() {
           </div>
         )}
       </Modal>
+
+      <FloatingSubDock
+        layoutId="social-sub-dock"
+        items={[
+          { id: 'servers', label: 'Servers', icon: Server, to: '/servers' },
+          { id: 'media', label: 'Media Center', icon: ImageIcon, to: '/media', active: true },
+        ]}
+      />
     </div>
   );
 }

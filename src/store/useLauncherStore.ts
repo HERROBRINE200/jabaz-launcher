@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { api, extractErrorMessage, isTauriRuntime } from '@/lib/api';
+import type { SkinModelPreference } from '@/lib/skinPresets';
 import type {
   AccountSummary,
   ActiveGameSession,
@@ -17,6 +18,22 @@ export interface ToastItem {
   kind: 'info' | 'success' | 'warning' | 'error';
 }
 
+export interface SkinLayerVisibility {
+  hat: boolean;
+  jacket: boolean;
+  sleeves: boolean;
+  pants: boolean;
+  cape: boolean;
+}
+
+const DEFAULT_LAYERS: SkinLayerVisibility = {
+  hat: true,
+  jacket: true,
+  sleeves: true,
+  pants: true,
+  cape: true,
+};
+
 interface LauncherStore {
   initialized: boolean;
   desktopConnected: boolean;
@@ -33,6 +50,10 @@ interface LauncherStore {
   toasts: ToastItem[];
   sidebarCollapsed: boolean;
   localPreviewSkin: string | null;
+  selectedSkinPreset: string;
+  skinModelType: SkinModelPreference;
+  skinLayers: SkinLayerVisibility;
+  commandPaletteOpen: boolean;
 
   bootstrap: () => Promise<void>;
   refreshProfiles: () => Promise<void>;
@@ -48,6 +69,11 @@ interface LauncherStore {
   clearGameLogs: () => void;
   setSidebarCollapsed: (c: boolean) => void;
   setLocalPreviewSkin: (dataUrl: string | null) => void;
+  setSelectedSkinPreset: (presetId: string) => void;
+  setSkinModelType: (model: SkinModelPreference) => void;
+  setSkinLayer: (key: keyof SkinLayerVisibility, visible: boolean) => void;
+  setAllSkinOuterLayers: (visible: boolean) => void;
+  setCommandPaletteOpen: (open: boolean) => void;
   pushToast: (toast: Omit<ToastItem, 'id'>) => void;
   dismissToast: (id: string) => void;
 }
@@ -69,6 +95,14 @@ export const useLauncherStore = create<LauncherStore>((set, get) => ({
   sidebarCollapsed: false,
   localPreviewSkin:
     typeof window !== 'undefined' ? window.localStorage.getItem('jabaz_preview_skin') : null,
+  selectedSkinPreset:
+    (typeof window !== 'undefined' && window.localStorage.getItem('jabaz_skin_preset')) ||
+    'steve',
+  skinModelType:
+    ((typeof window !== 'undefined' && window.localStorage.getItem('jabaz_skin_model')) as SkinModelPreference) ||
+    'auto-detect',
+  skinLayers: DEFAULT_LAYERS,
+  commandPaletteOpen: false,
 
   bootstrap: async () => {
     const desktop = isTauriRuntime();
@@ -162,6 +196,7 @@ export const useLauncherStore = create<LauncherStore>((set, get) => ({
     set((s) => ({ gameLogs: [...s.gameLogs.slice(-399), entry] })),
   clearGameLogs: () => set({ gameLogs: [] }),
   setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
+
   setLocalPreviewSkin: (localPreviewSkin) => {
     if (typeof window !== 'undefined') {
       if (localPreviewSkin) {
@@ -172,6 +207,39 @@ export const useLauncherStore = create<LauncherStore>((set, get) => ({
     }
     set({ localPreviewSkin });
   },
+
+  setSelectedSkinPreset: (selectedSkinPreset) => {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('jabaz_skin_preset', selectedSkinPreset);
+    }
+    set({ selectedSkinPreset, localPreviewSkin: null });
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem('jabaz_preview_skin');
+    }
+  },
+
+  setSkinModelType: (skinModelType) => {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('jabaz_skin_model', skinModelType);
+    }
+    set({ skinModelType });
+  },
+
+  setSkinLayer: (key, visible) =>
+    set((s) => ({ skinLayers: { ...s.skinLayers, [key]: visible } })),
+
+  setAllSkinOuterLayers: (visible) =>
+    set((s) => ({
+      skinLayers: {
+        ...s.skinLayers,
+        hat: visible,
+        jacket: visible,
+        sleeves: visible,
+        pants: visible,
+      },
+    })),
+
+  setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
 
   pushToast: (toast) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;

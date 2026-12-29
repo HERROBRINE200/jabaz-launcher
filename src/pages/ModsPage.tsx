@@ -1,15 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
+  Check,
   Download,
+  Palette,
   Puzzle,
   RefreshCw,
   Search,
+  Sun,
   ToggleLeft,
   ToggleRight,
   Trash2,
 } from 'lucide-react';
-import { EmptyState, GlassCard, PageHeader } from '@/components/ui/GlassPrimitives';
+import { EmptyState, FloatingSubDock, GlassCard, GlassTabs } from '@/components/ui/GlassPrimitives';
 import { useLauncherStore } from '@/store/useLauncherStore';
 import { api, extractErrorMessage, isTauriRuntime } from '@/lib/api';
 import { formatCompactNumber } from '@/lib/format';
@@ -24,10 +28,17 @@ export function ModsPage() {
   const pushToast = useLauncherStore((s) => s.pushToast);
 
   const activeProfile = profiles.find((p) => p.id === selectedProfileId) ?? profiles[0] ?? null;
+  const activeProfileId = activeProfile?.id;
+  const activeMcVersion = activeProfile?.minecraft_version;
+  const activeLoader = activeProfile?.loader;
 
   const [tab, setTab] = useState<'browse' | 'installed'>('browse');
   const [provider, setProvider] = useState<'modrinth' | 'curseforge'>('modrinth');
   const [query, setQuery] = useState('');
+  const queryRef = useRef(query);
+  useEffect(() => {
+    queryRef.current = query;
+  }, [query]);
   const [category, setCategory] = useState('all');
   const [results, setResults] = useState<ModSearchHit[]>([]);
   const [installed, setInstalled] = useState<InstalledMod[]>([]);
@@ -36,24 +47,24 @@ export function ModsPage() {
   const [installingId, setInstallingId] = useState<string | null>(null);
   const [hasCfKey, setHasCfKey] = useState(false);
 
-  async function refreshInstalled() {
-    if (!activeProfile || !isTauriRuntime()) return;
+  const refreshInstalled = useCallback(async () => {
+    if (!activeProfileId || !isTauriRuntime()) return;
     const [list, warns] = await Promise.all([
-      api.listInstalledMods(activeProfile.id).catch(() => []),
-      api.checkModConflicts(activeProfile.id).catch(() => []),
+      api.listInstalledMods(activeProfileId).catch(() => []),
+      api.checkModConflicts(activeProfileId).catch(() => []),
     ]);
     setInstalled(list);
     setConflicts(warns);
-  }
+  }, [activeProfileId]);
 
-  async function runSearch() {
+  const runSearch = useCallback(async () => {
     if (!isTauriRuntime()) return;
     setLoading(true);
     try {
       const hits = await api.searchMods({
-        query,
-        game_version: activeProfile?.minecraft_version,
-        loader: activeProfile?.loader !== 'vanilla' ? activeProfile?.loader : undefined,
+        query: queryRef.current,
+        game_version: activeMcVersion,
+        loader: activeLoader !== 'vanilla' ? activeLoader : undefined,
         category: category !== 'all' ? category : undefined,
         provider,
         project_type: 'mod',
@@ -66,7 +77,7 @@ export function ModsPage() {
     } finally {
       setLoading(false);
     }
-  }
+  }, [activeMcVersion, activeLoader, category, provider, pushToast]);
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
@@ -75,13 +86,13 @@ export function ModsPage() {
 
   useEffect(() => {
     void refreshInstalled();
-  }, [activeProfile?.id]);
+  }, [refreshInstalled]);
 
   useEffect(() => {
     if (tab === 'browse' && isTauriRuntime()) {
       void runSearch();
     }
-  }, [provider, category, activeProfile?.id, tab]);
+  }, [tab, runSearch]);
 
   async function handleInstall(hit: ModSearchHit) {
     if (!activeProfile) {
@@ -113,55 +124,88 @@ export function ModsPage() {
   }
 
   return (
-    <div className="space-y-5">
-      <PageHeader
-        title="Mod Manager"
-        subtitle="Browse Modrinth & CurseForge, install dependencies automatically, and isolate mods per profile."
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            {profiles.length > 0 && (
-              <select
-                value={activeProfile?.id ?? ''}
-                onChange={(e) => setSelectedProfileId(e.target.value)}
-                className="input-glass w-auto py-2 text-xs"
-              >
-                {profiles.map((p) => (
-                  <option key={p.id} value={p.id} className="bg-obsidian-900">
-                    {p.name} ({p.minecraft_version} • {p.loader})
-                  </option>
-                ))}
-              </select>
-            )}
-            <div className="flex rounded-xl border border-white/10 bg-white/[0.04] p-1">
-              <button
-                onClick={() => setTab('browse')}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
-                  tab === 'browse' ? 'bg-cyan-400/20 text-cyan-200' : 'text-slate-400'
-                }`}
-              >
-                Browse
-              </button>
-              <button
-                onClick={() => setTab('installed')}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
-                  tab === 'installed' ? 'bg-cyan-400/20 text-cyan-200' : 'text-slate-400'
-                }`}
-              >
-                Installed ({installed.length})
-              </button>
-            </div>
-          </div>
-        }
-      />
+    <div className="space-y-4">
+      {/* Unified FastClient Screenshot 6 Explore Top Bar */}
+      <GlassCard spotlight className="flex flex-wrap items-center justify-between gap-3 p-3.5">
+        <div className="flex items-center gap-3 flex-1 min-w-[260px]">
+          <h1 className="font-display text-lg font-bold text-white pl-1">Explore</h1>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void runSearch();
+            }}
+            className="relative flex-1 max-w-md"
+          >
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={`Search mods on ${provider === 'modrinth' ? 'Modrinth' : 'CurseForge'}...`}
+              className="input-glass py-1.5 pl-8 text-xs"
+            />
+          </form>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+            className="input-glass w-auto py-1.5 text-xs capitalize"
+          >
+            {CATEGORIES.map((c) => (
+              <option key={c} value={c} className="bg-zinc-900">
+                {c}
+              </option>
+            ))}
+          </select>
+
+          {profiles.length > 0 && (
+            <select
+              value={activeProfile?.id ?? ''}
+              onChange={(e) => setSelectedProfileId(e.target.value)}
+              className="input-glass w-auto py-1.5 text-xs"
+            >
+              {profiles.map((p) => (
+                <option key={p.id} value={p.id} className="bg-zinc-900">
+                  {p.name} ({p.minecraft_version})
+                </option>
+              ))}
+            </select>
+          )}
+
+          <GlassTabs
+            layoutId="mods-provider-tabs"
+            value={provider}
+            onChange={(p) => {
+              setProvider(p);
+              setTab('browse');
+            }}
+            tabs={[
+              { id: 'modrinth', label: 'Modrinth' },
+              { id: 'curseforge', label: 'CurseForge' },
+            ]}
+          />
+
+          <GlassTabs
+            layoutId="mods-view-tabs"
+            value={tab}
+            onChange={setTab}
+            tabs={[
+              { id: 'browse', label: 'Browse' },
+              { id: 'installed', label: 'Installed', badge: installed.length },
+            ]}
+          />
+        </div>
+      </GlassCard>
 
       {conflicts.length > 0 && (
-        <GlassCard className="border-amber-400/35 bg-amber-400/[0.06] p-4 space-y-1.5">
+        <GlassCard className="border-amber-400/35 bg-amber-400/[0.08] p-3.5 space-y-1">
           <div className="flex items-center gap-2 text-xs font-semibold text-amber-200">
             <AlertTriangle className="h-4 w-4" />
             {conflicts.length} compatibility / dependency warning(s) detected
           </div>
           {conflicts.map((c, i) => (
-            <p key={i} className="text-xs text-amber-100/80">
+            <p key={i} className="text-xs text-amber-100/85">
               • <strong>{c.title}:</strong> {c.detail}
             </p>
           ))}
@@ -170,106 +214,74 @@ export function ModsPage() {
 
       {tab === 'browse' ? (
         <>
-          <GlassCard className="flex flex-wrap items-center gap-3 p-4">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void runSearch();
-              }}
-              className="relative flex-1 min-w-[220px]"
-            >
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search Sodium, Lithium, Fabric API, Iris..."
-                className="input-glass pl-9"
-              />
-            </form>
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="input-glass w-auto capitalize"
-            >
-              {CATEGORIES.map((c) => (
-                <option key={c} value={c} className="bg-obsidian-900">
-                  {c}
-                </option>
-              ))}
-            </select>
-            <div className="flex rounded-xl border border-white/10 bg-white/[0.04] p-1">
-              {(['modrinth', 'curseforge'] as const).map((p) => (
-                <button
-                  key={p}
-                  onClick={() => setProvider(p)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-medium capitalize ${
-                    provider === p ? 'bg-cyan-400/20 text-cyan-200' : 'text-slate-400'
-                  }`}
-                >
-                  {p}
-                </button>
-              ))}
-            </div>
-            <button onClick={() => void runSearch()} disabled={loading} className="btn-primary text-xs">
-              Search
-            </button>
-          </GlassCard>
-
           {provider === 'curseforge' && !hasCfKey && (
-            <GlassCard className="border-cyan-400/25 text-xs text-slate-300">
-              CurseForge requires an official API key. Add yours in <strong>Settings → Integrations</strong> to enable CurseForge search.
+            <GlassCard className="border-amber-400/25 text-xs text-zinc-300">
+              CurseForge requires an official API key. Add yours in <strong>Settings → Launcher</strong> to enable CurseForge search.
             </GlassCard>
           )}
 
           {results.length === 0 ? (
             <EmptyState
               icon={<Puzzle className="h-5 w-5" />}
-              title={loading ? 'Searching...' : 'No mods to display'}
-              description="Enter a query and search Modrinth or configure a CurseForge API key."
+              title={loading ? 'Searching mods...' : 'No mods to display'}
+              description="Enter a query and search Modrinth or configure a CurseForge API key in Settings."
+              action={
+                <button onClick={() => void runSearch()} disabled={loading} className="btn-primary text-xs">
+                  <Search className="h-3.5 w-3.5" /> Search Mods
+                </button>
+              }
             />
           ) : (
-            <div className="grid gap-3.5 md:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
               {results.map((hit) => {
                 const isAdded = installed.some((m) => m.project_id === hit.project_id);
                 return (
-                  <GlassCard key={`${hit.provider}-${hit.project_id}`} interactive className="flex flex-col gap-3">
-                    <div className="flex items-start gap-3">
+                  <GlassCard
+                    key={`${hit.provider}-${hit.project_id}`}
+                    interactive
+                    className="flex items-center justify-between gap-3 p-3.5"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
                       {hit.icon_url ? (
                         <img
                           src={hit.icon_url}
                           alt={hit.title}
-                          className="h-12 w-12 shrink-0 rounded-xl border border-white/10 object-cover"
+                          className="h-11 w-11 shrink-0 rounded-xl border border-white/10 object-cover"
                         />
                       ) : (
-                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.05] text-cyan-300">
+                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.05] text-[var(--accent-primary)]">
                           <Puzzle className="h-5 w-5" />
                         </div>
                       )}
-                      <div className="min-w-0 flex-1">
-                        <h3 className="truncate font-display text-sm font-semibold text-slate-100">
-                          {hit.title}
-                        </h3>
-                        <p className="text-[11px] text-slate-400">
-                          by {hit.author} • {formatCompactNumber(hit.downloads)} downloads
+                      <div className="min-w-0">
+                        <h3 className="truncate text-sm font-semibold text-white">{hit.title}</h3>
+                        <p className="truncate text-[11px] text-zinc-400">
+                          ↓ {formatCompactNumber(hit.downloads)} • {hit.author}
                         </p>
                       </div>
                     </div>
-                    <p className="line-clamp-2 text-xs text-slate-300 flex-1">{hit.description}</p>
-                    <div className="flex items-center justify-between pt-1">
-                      <span className="badge-glass py-0.5 text-[10px] capitalize">{hit.provider}</span>
-                      <button
-                        disabled={isAdded || installingId === hit.project_id}
-                        onClick={() => void handleInstall(hit)}
-                        className={isAdded ? 'btn-secondary py-1.5 text-xs' : 'btn-primary py-1.5 text-xs'}
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                        {isAdded
-                          ? 'Installed'
-                          : installingId === hit.project_id
-                            ? 'Installing...'
-                            : 'Install'}
-                      </button>
-                    </div>
+
+                    <button
+                      disabled={isAdded || installingId === hit.project_id}
+                      onClick={() => void handleInstall(hit)}
+                      className={
+                        isAdded
+                          ? 'inline-flex shrink-0 items-center gap-1 rounded-lg border border-emerald-400/35 bg-emerald-400/15 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-300'
+                          : 'btn-secondary shrink-0 py-1.5 px-3 text-[11px]'
+                      }
+                    >
+                      {isAdded ? (
+                        <>
+                          <Check className="h-3 w-3" /> Installed
+                        </>
+                      ) : installingId === hit.project_id ? (
+                        '...'
+                      ) : (
+                        <>
+                          <Download className="h-3 w-3" /> Install
+                        </>
+                      )}
+                    </button>
                   </GlassCard>
                 );
               })}
@@ -315,39 +327,48 @@ export function ModsPage() {
                   {m.icon_url ? (
                     <img src={m.icon_url} alt={m.name} className="h-10 w-10 rounded-lg object-cover" />
                   ) : (
-                    <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-white/[0.05] text-cyan-300">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-white/[0.05] text-[var(--accent-primary)]">
                       <Puzzle className="h-4 w-4" />
                     </div>
                   )}
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-slate-100">
-                      {m.name} <span className="font-mono text-xs text-slate-400">{m.version_number}</span>
+                    <p className="truncate text-sm font-semibold text-white">
+                      {m.name} <span className="font-mono text-xs text-zinc-400">{m.version_number}</span>
                     </p>
-                    <p className="truncate font-mono text-[11px] text-slate-500">{m.file_name}</p>
+                    <p className="truncate font-mono text-[11px] text-zinc-500">{m.file_name}</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
                     onClick={async () => {
-                      await api.toggleMod(m.id, !m.enabled);
-                      await refreshInstalled();
+                      try {
+                        await api.toggleMod(m.id, !m.enabled);
+                        await refreshInstalled();
+                      } catch (err) {
+                        pushToast({ kind: 'error', title: 'Toggle failed', message: extractErrorMessage(err) });
+                      }
                     }}
                     className="btn-secondary py-1.5 text-xs"
                   >
                     {m.enabled ? (
                       <>
-                        <ToggleRight className="h-4 w-4 text-cyan-300" /> Enabled
+                        <ToggleRight className="h-4 w-4 text-[var(--accent-primary)]" /> Enabled
                       </>
                     ) : (
                       <>
-                        <ToggleLeft className="h-4 w-4 text-slate-500" /> Disabled
+                        <ToggleLeft className="h-4 w-4 text-zinc-500" /> Disabled
                       </>
                     )}
                   </button>
                   <button
                     onClick={async () => {
-                      await api.removeMod(m.id);
-                      await refreshInstalled();
+                      try {
+                        await api.removeMod(m.id);
+                        await refreshInstalled();
+                        pushToast({ kind: 'info', title: `Removed ${m.name}` });
+                      } catch (err) {
+                        pushToast({ kind: 'error', title: 'Remove failed', message: extractErrorMessage(err) });
+                      }
                     }}
                     className="btn-danger py-1.5 text-xs"
                     aria-label={`Remove ${m.name}`}
@@ -360,6 +381,17 @@ export function ModsPage() {
           )}
         </div>
       )}
+
+      {/* Floating Bottom Explore Dock (Screenshot 6!) */}
+      <FloatingSubDock
+        layoutId="explore-sub-dock"
+        items={[
+          { id: 'mods', label: 'Mods', icon: Puzzle, to: '/mods', active: true },
+          { id: 'packs', label: 'Resource Packs', icon: Palette, to: '/resource-packs' },
+          { id: 'shaders', label: 'Shaders', icon: Sun, to: '/shaders' },
+          { id: 'modpacks', label: 'Modpacks', icon: Activity, to: '/modpacks' },
+        ]}
+      />
     </div>
   );
 }

@@ -1,24 +1,25 @@
 import React from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   Activity,
   Box,
-  ChevronLeft,
-  ChevronRight,
+  Compass,
   Download,
+  Gamepad2,
   Gauge,
   Home,
   Image as ImageIcon,
   Info,
   Layers,
+  LayoutGrid,
   Palette,
   Play,
   Puzzle,
   Server,
   Settings,
   Shield,
-  Sparkles,
+  Shirt,
   Sun,
   User,
 } from 'lucide-react';
@@ -26,150 +27,171 @@ import jabazLogo from '@/assets/jabaz-logo.png';
 import { useLauncherStore } from '@/store/useLauncherStore';
 import { cn } from '@/lib/format';
 
-interface NavGroup {
+export interface RailHub {
+  id: string;
+  to: string;
   label: string;
-  items: { to: string; label: string; icon: React.ComponentType<{ className?: string }> }[];
+  icon: React.ComponentType<{ className?: string }>;
+  matchPaths: string[];
 }
 
-const NAV_GROUPS: NavGroup[] = [
+export const RAIL_HUBS: RailHub[] = [
   {
-    label: 'Core',
-    items: [
-      { to: '/home', label: 'Home', icon: Home },
-      { to: '/play', label: 'Play', icon: Play },
-      { to: '/installations', label: 'Installations', icon: Layers },
-      { to: '/versions', label: 'Versions', icon: Box },
-    ],
+    id: 'play',
+    to: '/home',
+    label: 'PLAY',
+    icon: Gamepad2,
+    matchPaths: ['/', '/home', '/play', '/performance', '/downloads'],
   },
   {
-    label: 'Ecosystem',
-    items: [
-      { to: '/mods', label: 'Mods', icon: Puzzle },
-      { to: '/modpacks', label: 'Modpacks', icon: Activity },
-      { to: '/resource-packs', label: 'Resource Packs', icon: Palette },
-      { to: '/shaders', label: 'Shaders', icon: Sun },
-    ],
+    id: 'profiles',
+    to: '/installations',
+    label: 'PROFILES',
+    icon: LayoutGrid,
+    matchPaths: ['/installations', '/versions'],
   },
   {
-    label: 'Client & Tools',
-    items: [
-      { to: '/performance', label: 'Performance Lab', icon: Gauge },
-      { to: '/pvp-client', label: 'PvP Client', icon: Shield },
-      { to: '/cosmetics', label: 'Cosmetics', icon: Sparkles },
-      { to: '/servers', label: 'Servers', icon: Server },
-      { to: '/media', label: 'Media Center', icon: ImageIcon },
-      { to: '/downloads', label: 'Downloads', icon: Download },
-    ],
+    id: 'explore',
+    to: '/mods',
+    label: 'EXPLORE',
+    icon: Compass,
+    matchPaths: ['/mods', '/modpacks', '/resource-packs', '/shaders'],
   },
   {
-    label: 'System',
-    items: [
-      { to: '/accounts', label: 'Accounts', icon: User },
-      { to: '/settings', label: 'Settings', icon: Settings },
-      { to: '/about', label: 'About', icon: Info },
-    ],
+    id: 'pvp',
+    to: '/pvp-client',
+    label: 'PVP HUD',
+    icon: Shield,
+    matchPaths: ['/pvp-client'],
+  },
+  {
+    id: 'looks',
+    to: '/cosmetics',
+    label: 'LOOKS',
+    icon: Shirt,
+    matchPaths: ['/cosmetics'],
+  },
+  {
+    id: 'servers',
+    to: '/servers',
+    label: 'SERVERS',
+    icon: Server,
+    matchPaths: ['/servers', '/media'],
   },
 ];
 
+export const BOTTOM_HUBS: RailHub[] = [
+  {
+    id: 'accounts',
+    to: '/accounts',
+    label: 'ACCOUNTS',
+    icon: User,
+    matchPaths: ['/accounts'],
+  },
+  {
+    id: 'settings',
+    to: '/settings',
+    label: 'SETTINGS',
+    icon: Settings,
+    matchPaths: ['/settings', '/about'],
+  },
+];
+
+/** Complete catalog of all 17 routes for Quick Jump (Ctrl+K) & tests */
+export const ALL_NAV_ITEMS: {
+  to: string;
+  label: string;
+  group: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { to: '/home', label: 'Home', group: 'Play', icon: Home },
+  { to: '/play', label: 'Play Cockpit', group: 'Play', icon: Play },
+  { to: '/performance', label: 'Performance Lab', group: 'Play', icon: Gauge },
+  { to: '/downloads', label: 'Downloads', group: 'Play', icon: Download },
+  { to: '/installations', label: 'Installations & Java', group: 'Profiles', icon: Layers },
+  { to: '/versions', label: 'Version Manager', group: 'Profiles', icon: Box },
+  { to: '/mods', label: 'Mods', group: 'Explore', icon: Puzzle },
+  { to: '/modpacks', label: 'Modpacks', group: 'Explore', icon: Activity },
+  { to: '/resource-packs', label: 'Resource Packs', group: 'Explore', icon: Palette },
+  { to: '/shaders', label: 'Shaders', group: 'Explore', icon: Sun },
+  { to: '/pvp-client', label: 'PvP Client HUD', group: 'Client', icon: Shield },
+  { to: '/cosmetics', label: '3D Looks & Skins', group: 'Client', icon: Shirt },
+  { to: '/servers', label: 'Servers', group: 'Social', icon: Server },
+  { to: '/media', label: 'Media Center', group: 'Social', icon: ImageIcon },
+  { to: '/accounts', label: 'Accounts', group: 'System', icon: User },
+  { to: '/settings', label: 'Settings', group: 'System', icon: Settings },
+  { to: '/about', label: 'About', group: 'System', icon: Info },
+];
+
 export function Sidebar() {
-  const collapsed = useLauncherStore((s) => s.sidebarCollapsed);
-  const setCollapsed = useLauncherStore((s) => s.setSidebarCollapsed);
+  const location = useLocation();
   const activeDownloads = useLauncherStore(
     (s) => s.downloads.filter((d) => d.status === 'downloading' || d.status === 'queued').length
   );
 
+  const renderItem = (hub: RailHub) => {
+    const Icon = hub.icon;
+    const active = hub.matchPaths.includes(location.pathname);
+    return (
+      <NavLink
+        key={hub.id}
+        to={hub.to}
+        className={cn(
+          'group relative flex flex-col items-center justify-center gap-1 rounded-xl py-2.5 px-1 text-[9.5px] font-semibold tracking-wider transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/40',
+          active ? 'text-white' : 'text-zinc-500 hover:bg-white/[0.05] hover:text-zinc-200'
+        )}
+      >
+        {active && (
+          <motion.span
+            layoutId="rail-active-pill"
+            transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+            className="absolute inset-0 rounded-xl border border-white/15 bg-white/[0.11] shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]"
+          />
+        )}
+        <Icon
+          className={cn(
+            'relative z-10 h-5 w-5 transition-transform duration-150 group-hover:scale-110',
+            active ? 'text-[var(--accent-primary)] drop-shadow-[0_0_8px_var(--accent-glow)]' : ''
+          )}
+        />
+        <span className="relative z-10">{hub.label}</span>
+        {hub.id === 'play' && activeDownloads > 0 && (
+          <span className="absolute right-1.5 top-1.5 z-20 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--accent-primary)] px-1 text-[9px] font-bold text-white">
+            {activeDownloads}
+          </span>
+        )}
+      </NavLink>
+    );
+  };
+
   return (
-    <aside
-      className={cn(
-        'glass-panel relative z-20 m-3 mr-0 flex flex-col rounded-2xl transition-[width] duration-250 ease-out select-none',
-        collapsed ? 'w-[72px]' : 'w-[238px]'
-      )}
-    >
-      {/* Brand header */}
-      <div className="flex items-center gap-3 border-b border-white/[0.06] px-3.5 py-3.5">
+    <aside className="glass-panel-elevated relative z-20 flex w-[76px] shrink-0 flex-col items-center justify-between border-y-0 border-l-0 py-3 select-none">
+      {/* Brand Emblem */}
+      <NavLink to="/home" className="group relative mb-3 flex items-center justify-center">
+        <div
+          className="absolute -inset-1.5 rounded-2xl opacity-50 blur-md transition group-hover:opacity-85"
+          style={{ backgroundColor: 'var(--accent-primary)' }}
+        />
         <img
           src={jabazLogo}
           alt="JABAZ Launcher"
-          className="h-9 w-9 shrink-0 rounded-xl shadow-md"
+          className="relative h-10 w-10 rounded-xl border border-white/20 shadow-lg transition-transform duration-200 group-hover:scale-105"
         />
-        {!collapsed && (
-          <div className="min-w-0 flex-1">
-            <p className="font-display text-sm font-bold tracking-wide text-slate-50">
-              JABAZ <span className="font-medium text-cyan-300">Launcher</span>
-            </p>
-            <p className="truncate text-[10px] tracking-wider uppercase text-slate-400">
-              Minecraft Ecosystem
-            </p>
-          </div>
-        )}
-      </div>
+      </NavLink>
 
-      {/* Navigation groups */}
-      <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-4" aria-label="Primary Navigation">
-        {NAV_GROUPS.map((group) => (
-          <div key={group.label}>
-            {!collapsed && (
-              <p className="mb-1.5 px-2.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
-                {group.label}
-              </p>
-            )}
-            <div className="space-y-0.5">
-              {group.items.map(({ to, label, icon: Icon }) => (
-                <NavLink
-                  key={to}
-                  to={to}
-                  title={collapsed ? label : undefined}
-                  className={({ isActive }) =>
-                    cn(
-                      'group relative flex items-center gap-3 rounded-xl px-2.5 py-2 text-[13px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60',
-                      isActive ? 'text-slate-50' : 'text-slate-400 hover:text-slate-200',
-                      collapsed && 'justify-center px-2'
-                    )
-                  }
-                >
-                  {({ isActive }) => (
-                    <>
-                      {isActive && (
-                        <motion.span
-                          layoutId="sidebar-active-pill"
-                          transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-                          className="absolute inset-0 rounded-xl border border-cyan-400/25 bg-gradient-to-r from-cyan-400/15 via-blue-500/10 to-violet-500/10"
-                        />
-                      )}
-                      <Icon
-                        className={cn(
-                          'relative z-10 h-4 w-4 shrink-0 transition-colors',
-                          isActive ? 'text-cyan-300' : 'text-slate-400 group-hover:text-slate-200'
-                        )}
-                      />
-                      {!collapsed && (
-                        <span className="relative z-10 flex-1 truncate">{label}</span>
-                      )}
-                      {to === '/downloads' && activeDownloads > 0 && !collapsed && (
-                        <span className="relative z-10 rounded-full bg-cyan-400/20 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-300">
-                          {activeDownloads}
-                        </span>
-                      )}
-                    </>
-                  )}
-                </NavLink>
-              ))}
-            </div>
-          </div>
-        ))}
+      {/* Primary + Bottom Slim Icon Rail */}
+      <nav
+        className="flex w-full flex-1 flex-col justify-between gap-1 px-1.5 overflow-y-auto"
+        aria-label="Primary Navigation"
+      >
+        <div className="flex flex-col gap-1">
+          {RAIL_HUBS.map(renderItem)}
+        </div>
+        <div className="flex flex-col gap-1 border-t border-white/[0.08] pt-2.5">
+          {BOTTOM_HUBS.map(renderItem)}
+          <p className="mt-1 text-center font-mono text-[9px] text-zinc-600">v1.2.0</p>
+        </div>
       </nav>
-
-      {/* Collapse button */}
-      <div className="border-t border-white/[0.06] p-2">
-        <button
-          onClick={() => setCollapsed(!collapsed)}
-          className="flex w-full items-center justify-center gap-2 rounded-xl py-2 text-xs font-medium text-slate-400 transition hover:bg-white/[0.06] hover:text-slate-100"
-          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-        >
-          {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
-          {!collapsed && <span>Collapse</span>}
-        </button>
-      </div>
     </aside>
   );
 }

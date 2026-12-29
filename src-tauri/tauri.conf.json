@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "JABAZ Launcher",
+  "productName": "JABAZ Launcher V1",
   "version": "1.2.0",
   "identifier": "com.jabaz.launcher",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "JABAZ Launcher",
+        "title": "JABAZ Launcher V1",
         "width": 1340,
         "height": 840,
         "minWidth": 1024,
@@ -21,11 +21,11 @@
         "decorations": true,
         "transparent": false,
         "center": true,
-        "backgroundColor": "#04070f"
+        "backgroundColor": "#08090c"
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data: asset: https://asset.localhost https://cdn.modrinth.com https://media.forgecdn.net https://textures.minecraft.net https://crafatar.com https://mc-heads.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self' ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; img-src 'self' data: blob: asset: https://asset.localhost https://cdn.modrinth.com https://media.forgecdn.net https://textures.minecraft.net https://crafatar.com https://mc-heads.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self' ipc: http://ipc.localhost"
     }
   },
   "bundle": {

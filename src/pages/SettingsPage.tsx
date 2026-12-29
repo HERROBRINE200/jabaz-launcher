@@ -4,17 +4,19 @@ import {
   ExternalLink,
   FolderOpen,
   Gamepad2,
+  Info,
   KeyRound,
   RefreshCw,
   RotateCcw,
   Save,
+  Settings,
   Trash2,
+  User,
 } from 'lucide-react';
-import { openUrl } from '@tauri-apps/plugin-opener';
 import jabazLogo from '@/assets/jabaz-logo.png';
-import { GlassCard, PageHeader } from '@/components/ui/GlassPrimitives';
+import { FloatingSubDock, GlassCard, GlassSwitch, GlassTabs, PageHeader } from '@/components/ui/GlassPrimitives';
 import { useLauncherStore } from '@/store/useLauncherStore';
-import { api, extractErrorMessage, isTauriRuntime } from '@/lib/api';
+import { api, extractErrorMessage, isTauriRuntime, openExternalUrl } from '@/lib/api';
 import { formatBytes } from '@/lib/format';
 import type { DiscordRpcStatus, LauncherSettings, StorageSummary } from '@/types';
 
@@ -37,7 +39,7 @@ const FALLBACK_SETTINGS: LauncherSettings = {
   default_jvm_args: '',
   glass_intensity: 75,
   background_effects: true,
-  accent_color: 'cyan',
+  accent_color: 'ember',
   sidebar_collapsed: false,
   animation_intensity: 'full',
   reduce_motion: false,
@@ -166,48 +168,41 @@ export function SettingsPage() {
         }
       />
 
-      <div className="flex flex-wrap gap-1.5 rounded-2xl border border-white/10 bg-white/[0.03] p-1.5 w-fit">
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            onClick={() => setTab(t.id)}
-            className={`rounded-xl px-4 py-1.5 text-xs font-medium transition ${
-              tab === t.id ? 'bg-cyan-400/20 text-cyan-200' : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <GlassTabs
+        layoutId="settings-tabs"
+        value={tab}
+        onChange={setTab}
+        tabs={tabs}
+      />
 
       {tab === 'general' && (
         <GlassCard className="grid gap-4 md:grid-cols-2 text-xs">
           <div>
-            <label className="mb-1 block text-slate-300">Release Channel</label>
+            <label className="mb-1 block text-zinc-300">Release Channel</label>
             <select
               value={draft.release_channel}
               onChange={(e) => setDraft({ ...draft, release_channel: e.target.value })}
               className="input-glass"
             >
-              <option value="stable" className="bg-obsidian-900">Stable</option>
-              <option value="beta" className="bg-obsidian-900">Beta</option>
-              <option value="developer" className="bg-obsidian-900">Developer</option>
+              <option value="stable" className="bg-zinc-950">Stable</option>
+              <option value="beta" className="bg-zinc-950">Beta</option>
+              <option value="developer" className="bg-zinc-950">Developer</option>
             </select>
           </div>
           <div>
-            <label className="mb-1 block text-slate-300">Startup Behavior</label>
+            <label className="mb-1 block text-zinc-300">Startup Behavior</label>
             <select
               value={draft.startup_behavior}
               onChange={(e) => setDraft({ ...draft, startup_behavior: e.target.value })}
               className="input-glass"
             >
-              <option value="dashboard" className="bg-obsidian-900">Open Home Dashboard</option>
-              <option value="last_profile" className="bg-obsidian-900">Jump to Play View</option>
-              <option value="minimized" className="bg-obsidian-900">Start Minimized</option>
+              <option value="dashboard" className="bg-zinc-950">Open Home Dashboard</option>
+              <option value="last_profile" className="bg-zinc-950">Jump to Play View</option>
+              <option value="minimized" className="bg-zinc-950">Start Minimized</option>
             </select>
           </div>
           <div className="md:col-span-2">
-            <label className="mb-1 block text-slate-300">Signed Update Manifest URL (optional HTTPS)</label>
+            <label className="mb-1 block text-zinc-300">Signed Update Manifest URL (optional HTTPS)</label>
             <input
               value={draft.update_manifest_url}
               onChange={(e) => setDraft({ ...draft, update_manifest_url: e.target.value })}
@@ -215,29 +210,27 @@ export function SettingsPage() {
               className="input-glass font-mono text-xs"
             />
           </div>
-          <label className="flex items-center gap-2 text-slate-200">
-            <input
-              type="checkbox"
+          <div className="flex flex-wrap gap-6 md:col-span-2 pt-1">
+            <GlassSwitch
+              size="sm"
               checked={draft.auto_check_updates}
-              onChange={(e) => setDraft({ ...draft, auto_check_updates: e.target.checked })}
+              onChange={(checked) => setDraft({ ...draft, auto_check_updates: checked })}
+              label="Check for launcher updates automatically"
             />
-            Check for launcher updates automatically
-          </label>
-          <label className="flex items-center gap-2 text-slate-200">
-            <input
-              type="checkbox"
+            <GlassSwitch
+              size="sm"
               checked={draft.notifications_enabled}
-              onChange={(e) => setDraft({ ...draft, notifications_enabled: e.target.checked })}
+              onChange={(checked) => setDraft({ ...draft, notifications_enabled: checked })}
+              label="Enable desktop toast notifications"
             />
-            Enable desktop toast notifications
-          </label>
+          </div>
         </GlassCard>
       )}
 
       {tab === 'launcher' && (
         <GlassCard className="space-y-4 text-xs">
           <div>
-            <label className="mb-1 block text-slate-300">Minecraft Root Directory (isolated)</label>
+            <label className="mb-1 block text-zinc-300">Minecraft Root Directory (isolated)</label>
             <input
               value={draft.minecraft_dir}
               onChange={(e) => setDraft({ ...draft, minecraft_dir: e.target.value })}
@@ -245,7 +238,7 @@ export function SettingsPage() {
             />
           </div>
           <div>
-            <label className="mb-1 block text-slate-300">Download Directory</label>
+            <label className="mb-1 block text-zinc-300">Download Directory</label>
             <input
               value={draft.download_dir}
               onChange={(e) => setDraft({ ...draft, download_dir: e.target.value })}
@@ -253,7 +246,7 @@ export function SettingsPage() {
             />
           </div>
           <label className="block space-y-1 max-w-sm">
-            <span className="flex justify-between text-slate-300">
+            <span className="flex justify-between text-zinc-300">
               <span>Max Concurrent Downloads</span>
               <span className="font-mono">{draft.max_concurrent_downloads}</span>
             </span>
@@ -265,12 +258,12 @@ export function SettingsPage() {
               onChange={(e) =>
                 setDraft({ ...draft, max_concurrent_downloads: Number(e.target.value) })
               }
-              className="w-full accent-cyan-400"
+              className="w-full accent-[var(--accent-primary)]"
             />
           </label>
 
           <div className="border-t border-white/[0.08] pt-4 space-y-2">
-            <div className="flex items-center gap-2 font-semibold text-slate-200">
+            <div className="flex items-center gap-2 font-semibold text-zinc-200">
               <KeyRound className="h-4 w-4 text-cyan-300" />
               CurseForge Core API Integration ({hasCfKey ? 'Configured' : 'Not configured'})
             </div>
@@ -305,7 +298,7 @@ export function SettingsPage() {
       {tab === 'game' && (
         <GlassCard className="grid gap-4 md:grid-cols-2 text-xs">
           <div>
-            <label className="mb-1 block text-slate-300">Default Min RAM (MB)</label>
+            <label className="mb-1 block text-zinc-300">Default Min RAM (MB)</label>
             <input
               type="number"
               value={draft.default_ram_min_mb}
@@ -314,7 +307,7 @@ export function SettingsPage() {
             />
           </div>
           <div>
-            <label className="mb-1 block text-slate-300">Default Max RAM (MB)</label>
+            <label className="mb-1 block text-zinc-300">Default Max RAM (MB)</label>
             <input
               type="number"
               value={draft.default_ram_max_mb}
@@ -323,7 +316,7 @@ export function SettingsPage() {
             />
           </div>
           <div>
-            <label className="mb-1 block text-slate-300">Default Resolution Width</label>
+            <label className="mb-1 block text-zinc-300">Default Resolution Width</label>
             <input
               type="number"
               value={draft.default_resolution_width}
@@ -334,7 +327,7 @@ export function SettingsPage() {
             />
           </div>
           <div>
-            <label className="mb-1 block text-slate-300">Default Resolution Height</label>
+            <label className="mb-1 block text-zinc-300">Default Resolution Height</label>
             <input
               type="number"
               value={draft.default_resolution_height}
@@ -345,7 +338,7 @@ export function SettingsPage() {
             />
           </div>
           <div className="md:col-span-2">
-            <label className="mb-1 block text-slate-300">Default JVM Arguments</label>
+            <label className="mb-1 block text-zinc-300">Default JVM Arguments</label>
             <textarea
               rows={3}
               value={draft.default_jvm_args}
@@ -362,7 +355,7 @@ export function SettingsPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Gamepad2 className="h-4 w-4 text-indigo-300" />
-                <h3 className="font-display text-sm font-semibold text-slate-100">
+                <h3 className="font-display text-sm font-semibold text-zinc-100">
                   Discord Rich Presence (RPC)
                 </h3>
               </div>
@@ -371,7 +364,7 @@ export function SettingsPage() {
                   rpcStatus?.connected
                     ? 'border-emerald-400/40 bg-emerald-400/15 text-emerald-200'
                     : !draft.discord_rpc_enabled
-                      ? 'border-slate-500/40 bg-slate-500/15 text-slate-300'
+                      ? 'border-slate-500/40 bg-slate-500/15 text-zinc-300'
                       : !draft.discord_rpc_app_id.trim()
                         ? 'border-amber-400/40 bg-amber-400/15 text-amber-200'
                         : 'border-rose-400/40 bg-rose-400/15 text-rose-200'
@@ -387,55 +380,52 @@ export function SettingsPage() {
               </span>
             </div>
 
-            <div className="space-y-2.5">
-              <label className="flex items-center gap-2.5 text-slate-200">
-                <input
-                  type="checkbox"
-                  checked={draft.discord_rpc_enabled}
-                  onChange={(e) => setDraft({ ...draft, discord_rpc_enabled: e.target.checked })}
-                />
-                Enable Discord Rich Presence (show status on Discord)
-              </label>
-              <label className="flex items-center gap-2.5 text-slate-200">
-                <input
-                  type="checkbox"
-                  checked={draft.discord_rpc_show_profile}
-                  onChange={(e) => setDraft({ ...draft, discord_rpc_show_profile: e.target.checked })}
-                />
-                Show active profile name, Minecraft version &amp; loader while playing
-              </label>
-              <label className="flex items-center gap-2.5 text-slate-200">
-                <input
-                  type="checkbox"
-                  checked={draft.discord_rpc_show_idle}
-                  onChange={(e) => setDraft({ ...draft, discord_rpc_show_idle: e.target.checked })}
-                />
-                Show launcher activity when idle (before starting game)
-              </label>
+            <div className="space-y-3 pt-1">
+              <GlassSwitch
+                size="sm"
+                fullWidth
+                checked={draft.discord_rpc_enabled}
+                onChange={(checked) => setDraft({ ...draft, discord_rpc_enabled: checked })}
+                label="Enable Discord Rich Presence (show status on Discord)"
+              />
+              <GlassSwitch
+                size="sm"
+                fullWidth
+                checked={draft.discord_rpc_show_profile}
+                onChange={(checked) => setDraft({ ...draft, discord_rpc_show_profile: checked })}
+                label="Show active profile name, Minecraft version & loader while playing"
+              />
+              <GlassSwitch
+                size="sm"
+                fullWidth
+                checked={draft.discord_rpc_show_idle}
+                onChange={(checked) => setDraft({ ...draft, discord_rpc_show_idle: checked })}
+                label="Show launcher activity when idle (before starting game)"
+              />
             </div>
 
             <div className="grid gap-3 md:grid-cols-2 pt-1">
               <div>
-                <label className="mb-1 block text-slate-300">Discord Application ID</label>
+                <label className="mb-1 block text-zinc-300">Discord Application ID</label>
                 <input
                   value={draft.discord_rpc_app_id}
                   onChange={(e) => setDraft({ ...draft, discord_rpc_app_id: e.target.value })}
                   placeholder="e.g. 1234567890123456789"
                   className="input-glass font-mono text-xs"
                 />
-                <p className="mt-1 text-[11px] text-slate-400">
+                <p className="mt-1 text-[11px] text-zinc-400">
                   Numeric Snowflake ID (15–22 digits) from your Discord Developer app.
                 </p>
               </div>
               <div>
-                <label className="mb-1 block text-slate-300">Large Image Asset Key</label>
+                <label className="mb-1 block text-zinc-300">Large Image Asset Key</label>
                 <input
                   value={draft.discord_rpc_large_image_key}
                   onChange={(e) => setDraft({ ...draft, discord_rpc_large_image_key: e.target.value })}
                   placeholder="jabaz_logo"
                   className="input-glass font-mono text-xs"
                 />
-                <p className="mt-1 text-[11px] text-slate-400">
+                <p className="mt-1 text-[11px] text-zinc-400">
                   Rich Presence Art Asset ka exact name (default: <code>jabaz_logo</code>).
                 </p>
               </div>
@@ -458,7 +448,7 @@ export function SettingsPage() {
               </button>
               <button
                 onClick={() =>
-                  void openUrl('https://discord.com/developers/applications').catch(() => {})
+                  void openExternalUrl('https://discord.com/developers/applications').catch(() => {})
                 }
                 className="btn-secondary text-xs"
               >
@@ -466,22 +456,22 @@ export function SettingsPage() {
               </button>
             </div>
 
-            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-1.5 text-[11px] text-slate-300">
-              <p className="font-semibold text-slate-100">1-Minute Setup Guide:</p>
-              <ol className="list-decimal list-inside space-y-1 text-slate-400">
+            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-1.5 text-[11px] text-zinc-300">
+              <p className="font-semibold text-zinc-100">1-Minute Setup Guide:</p>
+              <ol className="list-decimal list-inside space-y-1 text-zinc-400">
                 <li>
-                  <span className="text-slate-200">Discord Developer Portal</span> kholein aur{' '}
-                  <span className="text-slate-200">New Application</span> banayein — naam rakhein{' '}
+                  <span className="text-zinc-200">Discord Developer Portal</span> kholein aur{' '}
+                  <span className="text-zinc-200">New Application</span> banayein — naam rakhein{' '}
                   <code className="text-cyan-200">JABAZ Launcher</code>.
                 </li>
                 <li>
-                  <span className="text-slate-200">General Information</span> se{' '}
-                  <span className="text-slate-200">Application ID</span> copy karke upar paste karein.
+                  <span className="text-zinc-200">General Information</span> se{' '}
+                  <span className="text-zinc-200">Application ID</span> copy karke upar paste karein.
                 </li>
                 <li>
-                  <span className="text-slate-200">Rich Presence &rarr; Art Assets</span> mein apna icon
+                  <span className="text-zinc-200">Rich Presence &rarr; Art Assets</span> mein apna icon
                   upload karein aur naam rakhein <code className="text-cyan-200">jabaz_logo</code>, phir{' '}
-                  <span className="text-slate-200">Save &amp; Reconnect</span> dabayein.
+                  <span className="text-zinc-200">Save &amp; Reconnect</span> dabayein.
                 </li>
               </ol>
             </div>
@@ -489,7 +479,7 @@ export function SettingsPage() {
 
           <GlassCard className="space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="font-display text-sm font-semibold text-slate-100">
+              <h3 className="font-display text-sm font-semibold text-zinc-100">
                 Live Discord Card Preview
               </h3>
               <div className="flex rounded-lg border border-white/10 bg-white/[0.03] p-0.5 text-[11px]">
@@ -498,7 +488,7 @@ export function SettingsPage() {
                   className={`rounded-md px-2.5 py-1 transition ${
                     previewMode === 'playing'
                       ? 'bg-cyan-400/20 text-cyan-200'
-                      : 'text-slate-400 hover:text-slate-200'
+                      : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
                   Playing
@@ -508,7 +498,7 @@ export function SettingsPage() {
                   className={`rounded-md px-2.5 py-1 transition ${
                     previewMode === 'idle'
                       ? 'bg-cyan-400/20 text-cyan-200'
-                      : 'text-slate-400 hover:text-slate-200'
+                      : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
                   Idle
@@ -560,9 +550,9 @@ export function SettingsPage() {
               <span className="h-2.5 w-2.5 rounded-full bg-[#23a559]" />
             </div>
 
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-zinc-400">
               Preview only — real Discord icon &amp; title aapke Developer Portal Application ID se
-              pick hote hain. Game close hone par status automatically <span className="text-slate-200">In Launcher</span>{' '}
+              pick hote hain. Game close hone par status automatically <span className="text-zinc-200">In Launcher</span>{' '}
               ya hidden ho jata hai.
             </p>
           </GlassCard>
@@ -573,9 +563,9 @@ export function SettingsPage() {
         <GlassCard className="space-y-4 text-xs">
           <div className="grid gap-4 md:grid-cols-2">
             <div>
-              <label className="mb-1 block text-slate-300">Accent Lighting</label>
-              <div className="flex gap-2">
-                {(['cyan', 'blue', 'violet'] as const).map((color) => (
+              <label className="mb-1 block text-zinc-300">Accent Lighting</label>
+              <div className="flex flex-wrap gap-2">
+                {(['ember', 'cyan', 'blue', 'violet'] as const).map((color) => (
                   <button
                     key={color}
                     onClick={() => {
@@ -583,10 +573,10 @@ export function SettingsPage() {
                       setDraft(next);
                       setStored(next);
                     }}
-                    className={`rounded-xl border px-4 py-2 capitalize ${
+                    className={`rounded-xl border px-4 py-2 capitalize transition ${
                       draft.accent_color === color
-                        ? 'border-cyan-400/50 bg-cyan-400/15 text-cyan-200'
-                        : 'border-white/10 bg-white/[0.04] text-slate-300'
+                        ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-white'
+                        : 'border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/[0.08]'
                     }`}
                   >
                     {color}
@@ -595,21 +585,25 @@ export function SettingsPage() {
               </div>
             </div>
             <div>
-              <label className="mb-1 block text-slate-300">Animation Intensity</label>
+              <label className="mb-1 block text-zinc-300">Animation Intensity</label>
               <select
                 value={draft.animation_intensity}
-                onChange={(e) => setDraft({ ...draft, animation_intensity: e.target.value })}
+                onChange={(e) => {
+                  const next = { ...draft, animation_intensity: e.target.value };
+                  setDraft(next);
+                  setStored(next);
+                }}
                 className="input-glass"
               >
-                <option value="full" className="bg-obsidian-900">Full</option>
-                <option value="subtle" className="bg-obsidian-900">Subtle</option>
-                <option value="off" className="bg-obsidian-900">Off</option>
+                <option value="full" className="bg-slate-900">Full</option>
+                <option value="subtle" className="bg-slate-900">Subtle</option>
+                <option value="off" className="bg-slate-900">Off</option>
               </select>
             </div>
           </div>
 
           <label className="block space-y-1 max-w-sm">
-            <span className="flex justify-between text-slate-300">
+            <span className="flex justify-between text-zinc-300">
               <span>Glass Intensity</span>
               <span className="font-mono">{draft.glass_intensity}%</span>
             </span>
@@ -623,27 +617,31 @@ export function SettingsPage() {
                 setDraft(next);
                 setStored(next);
               }}
-              className="w-full accent-cyan-400"
+              className="w-full accent-[var(--accent-primary)]"
             />
           </label>
 
-          <div className="flex flex-wrap gap-5">
-            <label className="flex items-center gap-2 text-slate-200">
-              <input
-                type="checkbox"
-                checked={draft.background_effects}
-                onChange={(e) => setDraft({ ...draft, background_effects: e.target.checked })}
-              />
-              Ambient lighting & backdrop
-            </label>
-            <label className="flex items-center gap-2 text-slate-200">
-              <input
-                type="checkbox"
-                checked={draft.reduce_motion}
-                onChange={(e) => setDraft({ ...draft, reduce_motion: e.target.checked })}
-              />
-              Reduce motion (accessibility)
-            </label>
+          <div className="flex flex-wrap gap-6 pt-1">
+            <GlassSwitch
+              size="sm"
+              checked={draft.background_effects}
+              onChange={(checked) => {
+                const next = { ...draft, background_effects: checked };
+                setDraft(next);
+                setStored(next);
+              }}
+              label="Ambient lighting & backdrop"
+            />
+            <GlassSwitch
+              size="sm"
+              checked={draft.reduce_motion}
+              onChange={(checked) => {
+                const next = { ...draft, reduce_motion: checked };
+                setDraft(next);
+                setStored(next);
+              }}
+              label="Reduce motion (accessibility)"
+            />
           </div>
         </GlassCard>
       )}
@@ -651,14 +649,14 @@ export function SettingsPage() {
       {tab === 'advanced' && (
         <div className="grid gap-4 md:grid-cols-2">
           <GlassCard className="space-y-3 text-xs">
-            <h3 className="font-display text-sm font-semibold text-slate-100">Storage Usage</h3>
+            <h3 className="font-display text-sm font-semibold text-zinc-100">Storage Usage</h3>
             {storage ? (
-              <div className="space-y-1.5 text-slate-300">
+              <div className="space-y-1.5 text-zinc-300">
                 <p className="flex justify-between"><span>Cache</span><span className="font-mono">{formatBytes(storage.cache_bytes)}</span></p>
                 <p className="flex justify-between"><span>Downloads</span><span className="font-mono">{formatBytes(storage.downloads_bytes)}</span></p>
                 <p className="flex justify-between"><span>Backups</span><span className="font-mono">{formatBytes(storage.backups_bytes)}</span></p>
                 <p className="flex justify-between"><span>Instances</span><span className="font-mono">{formatBytes(storage.instances_bytes)}</span></p>
-                <p className="flex justify-between border-t border-white/10 pt-2 font-semibold text-slate-100">
+                <p className="flex justify-between border-t border-white/10 pt-2 font-semibold text-zinc-100">
                   <span>Total</span><span className="font-mono">{formatBytes(storage.total_bytes)}</span>
                 </p>
                 <button
@@ -669,17 +667,21 @@ export function SettingsPage() {
                 </button>
               </div>
             ) : (
-              <p className="text-slate-400">Available inside desktop runtime.</p>
+              <p className="text-zinc-400">Available inside desktop runtime.</p>
             )}
           </GlassCard>
 
           <GlassCard className="space-y-3 text-xs">
-            <h3 className="font-display text-sm font-semibold text-slate-100">Maintenance & Recovery</h3>
+            <h3 className="font-display text-sm font-semibold text-zinc-100">Maintenance & Recovery</h3>
             <button
               onClick={async () => {
-                const freed = await api.clearLauncherCache();
-                setStorage(await api.getStorageSummary());
-                pushToast({ kind: 'success', title: `Cleared ${formatBytes(freed)} cache` });
+                try {
+                  const freed = await api.clearLauncherCache();
+                  setStorage(await api.getStorageSummary());
+                  pushToast({ kind: 'success', title: `Cleared ${formatBytes(freed)} cache` });
+                } catch (err) {
+                  pushToast({ kind: 'error', title: 'Clear cache failed', message: extractErrorMessage(err) });
+                }
               }}
               className="btn-secondary w-full text-xs"
             >
@@ -687,8 +689,12 @@ export function SettingsPage() {
             </button>
             <button
               onClick={async () => {
-                const path = await api.backupLauncherDatabase();
-                pushToast({ kind: 'success', title: 'Database backed up', message: path });
+                try {
+                  const path = await api.backupLauncherDatabase();
+                  pushToast({ kind: 'success', title: 'Database backed up', message: path });
+                } catch (err) {
+                  pushToast({ kind: 'error', title: 'Backup failed', message: extractErrorMessage(err) });
+                }
               }}
               className="btn-secondary w-full text-xs"
             >
@@ -696,10 +702,14 @@ export function SettingsPage() {
             </button>
             <button
               onClick={async () => {
-                const reset = await api.resetSettings();
-                setDraft(reset);
-                setStored(reset);
-                pushToast({ kind: 'info', title: 'Settings reset to defaults' });
+                try {
+                  const reset = await api.resetSettings();
+                  setDraft(reset);
+                  setStored(reset);
+                  pushToast({ kind: 'info', title: 'Settings reset to defaults' });
+                } catch (err) {
+                  pushToast({ kind: 'error', title: 'Reset failed', message: extractErrorMessage(err) });
+                }
               }}
               className="btn-danger w-full text-xs"
             >
@@ -708,6 +718,15 @@ export function SettingsPage() {
           </GlassCard>
         </div>
       )}
+
+      <FloatingSubDock
+        layoutId="system-sub-dock"
+        items={[
+          { id: 'settings', label: 'Settings', icon: Settings, to: '/settings', active: true },
+          { id: 'accounts', label: 'Accounts', icon: User, to: '/accounts' },
+          { id: 'about', label: 'About', icon: Info, to: '/about' },
+        ]}
+      />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Download, Play, Plus, RefreshCw, Server, Star, Trash2, Upload } from 'lucide-react';
-import { EmptyState, GlassCard, Modal, PageHeader } from '@/components/ui/GlassPrimitives';
+import { Download, Image as ImageIcon, Play, Plus, RefreshCw, Server, Star, Trash2, Upload } from 'lucide-react';
+import { EmptyState, FloatingSubDock, GlassCard, GlassSwitch, Modal, PageHeader } from '@/components/ui/GlassPrimitives';
 import { useLauncherStore } from '@/store/useLauncherStore';
 import { api, extractErrorMessage, isTauriRuntime } from '@/lib/api';
 import { formatDate } from '@/lib/format';
@@ -50,12 +50,18 @@ export function ServersPage() {
             <button
               onClick={async () => {
                 if (!isTauriRuntime()) return;
-                const json = await api.exportServersJson();
-                const blob = new Blob([json], { type: 'application/json' });
-                const a = document.createElement('a');
-                a.href = URL.createObjectURL(blob);
-                a.download = 'jabaz-servers.json';
-                a.click();
+                try {
+                  const json = await api.exportServersJson();
+                  const blob = new Blob([json], { type: 'application/json' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = 'jabaz-servers.json';
+                  a.click();
+                  setTimeout(() => URL.revokeObjectURL(url), 1000);
+                } catch (err) {
+                  pushToast({ kind: 'error', title: 'Export failed', message: extractErrorMessage(err) });
+                }
               }}
               className="btn-secondary text-xs"
             >
@@ -67,14 +73,18 @@ export function ServersPage() {
                 type="file"
                 accept="application/json"
                 className="hidden"
-                onChange={(e) => {
+                onChange={async (e) => {
                   const f = e.target.files?.[0];
+                  e.target.value = '';
                   if (!f) return;
-                  f.text().then(async (txt) => {
+                  try {
+                    const txt = await f.text();
                     const count = await api.importServersJson(txt);
                     await load();
                     pushToast({ kind: 'success', title: `Imported ${count} server(s)` });
-                  });
+                  } catch (err) {
+                    pushToast({ kind: 'error', title: 'Import failed', message: extractErrorMessage(err) });
+                  }
                 }}
               />
             </label>
@@ -112,12 +122,12 @@ export function ServersPage() {
                   )}
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <h3 className="truncate font-display text-sm font-semibold text-slate-100">
+                      <h3 className="truncate font-display text-sm font-semibold text-zinc-100">
                         {s.name}
                       </h3>
                       {s.favorite && <Star className="h-3.5 w-3.5 fill-amber-300 text-amber-300" />}
                     </div>
-                    <p className="font-mono text-xs text-slate-400">
+                    <p className="font-mono text-xs text-zinc-400">
                       {s.address}:{s.port}
                       {s.last_joined_at ? ` • Last joined ${formatDate(s.last_joined_at)}` : ''}
                     </p>
@@ -142,8 +152,12 @@ export function ServersPage() {
                   </button>
                   <button
                     onClick={async () => {
-                      await api.toggleServerFavorite(s.id, !s.favorite);
-                      await load();
+                      try {
+                        await api.toggleServerFavorite(s.id, !s.favorite);
+                        await load();
+                      } catch (err) {
+                        pushToast({ kind: 'error', title: 'Update failed', message: extractErrorMessage(err) });
+                      }
                     }}
                     className="btn-secondary py-1.5 text-xs"
                     aria-label="Toggle favorite"
@@ -167,8 +181,13 @@ export function ServersPage() {
                   </button>
                   <button
                     onClick={async () => {
-                      await api.deleteServer(s.id);
-                      await load();
+                      try {
+                        await api.deleteServer(s.id);
+                        await load();
+                        pushToast({ kind: 'info', title: `Removed ${s.name}` });
+                      } catch (err) {
+                        pushToast({ kind: 'error', title: 'Delete failed', message: extractErrorMessage(err) });
+                      }
                     }}
                     className="btn-danger py-1.5 text-xs"
                   >
@@ -219,14 +238,12 @@ export function ServersPage() {
               className="input-glass"
             />
           </div>
-          <label className="flex items-center gap-2 text-xs text-slate-300">
-            <input
-              type="checkbox"
-              checked={form.favorite}
-              onChange={(e) => setForm({ ...form, favorite: e.target.checked })}
-            />
-            Pin as favorite
-          </label>
+          <GlassSwitch
+            size="sm"
+            checked={form.favorite}
+            onChange={(checked) => setForm({ ...form, favorite: checked })}
+            label="Pin as favorite"
+          />
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setAddOpen(false)} className="btn-secondary">
               Cancel
@@ -237,6 +254,14 @@ export function ServersPage() {
           </div>
         </form>
       </Modal>
+
+      <FloatingSubDock
+        layoutId="social-sub-dock"
+        items={[
+          { id: 'servers', label: 'Servers', icon: Server, to: '/servers', active: true },
+          { id: 'media', label: 'Media Center', icon: ImageIcon, to: '/media' },
+        ]}
+      />
     </div>
   );
 }

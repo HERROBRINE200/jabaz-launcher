@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { KeyRound, Lock, RefreshCw, ShieldCheck } from 'lucide-react';
+import { Info, KeyRound, Lock, RefreshCw, Settings, ShieldCheck, User } from 'lucide-react';
 import jabazLogo from '@/assets/jabaz-logo.png';
-import { GlassCard, Modal, PageHeader } from '@/components/ui/GlassPrimitives';
+import { FloatingSubDock, GlassCard, Modal, PageHeader } from '@/components/ui/GlassPrimitives';
 import { api, extractErrorMessage, isTauriRuntime } from '@/lib/api';
 import { useLauncherStore } from '@/store/useLauncherStore';
 import type { UpdateCheckResult } from '@/types';
@@ -37,15 +37,20 @@ export function AboutPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="About JABAZ Launcher" subtitle="Your Minecraft. Your Rules. Your Ecosystem." />
+      <PageHeader title="About JABAZ Launcher V1" subtitle="Your Minecraft. Your Rules. Your Ecosystem." />
 
-      <GlassCard elevated className="flex flex-wrap items-center justify-between gap-6 p-7">
+      <GlassCard elevated rimGlow shine className="flex flex-wrap items-center justify-between gap-6 p-7">
         <div className="flex items-center gap-4">
-          <img src={jabazLogo} alt="JABAZ Launcher" className="h-16 w-16 rounded-2xl shadow-xl" />
+          <img src={jabazLogo} alt="JABAZ Launcher V1" className="h-16 w-16 rounded-2xl shadow-xl" />
           <div>
-            <h2 className="font-display text-2xl font-bold text-white">JABAZ Launcher</h2>
-            <p className="text-sm text-cyan-300">Version 1.2.0</p>
-            <p className="mt-1 text-xs text-slate-400">
+            <div className="flex items-center gap-2.5">
+              <h2 className="font-display text-2xl font-bold text-white">JABAZ Launcher V1</h2>
+              <span className="rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+                V1 Release
+              </span>
+            </div>
+            <p className="text-sm font-medium text-[var(--accent-primary)]">Version 1.2.0 • Windows x64 Ready</p>
+            <p className="mt-1 text-xs text-zinc-400">
               Built with Tauri 2, Rust, SQLite, React, TypeScript, Tailwind CSS & Framer Motion.
             </p>
           </div>
@@ -64,7 +69,7 @@ export function AboutPage() {
 
       {update && (
         <GlassCard className="space-y-1.5 text-xs">
-          <p className="font-semibold text-slate-100">
+          <p className="font-semibold text-zinc-100">
             Update Status ({update.channel} channel): {update.status.replace(/_/g, ' ')}
             {update.signature_verified && (
               <span className="ml-2 rounded bg-emerald-400/20 px-1.5 py-0.5 text-[10px] text-emerald-300">
@@ -72,9 +77,9 @@ export function AboutPage() {
               </span>
             )}
           </p>
-          <p className="text-slate-300">{update.message}</p>
+          <p className="text-zinc-300">{update.message}</p>
           {update.changelog && (
-            <pre className="mt-2 rounded-xl bg-obsidian-950/70 p-3 font-mono text-[11px] text-slate-300 whitespace-pre-wrap">
+            <pre className="mt-2 rounded-xl bg-black/70 p-3 font-mono text-[11px] text-zinc-300 whitespace-pre-wrap">
               {update.changelog}
             </pre>
           )}
@@ -83,11 +88,11 @@ export function AboutPage() {
 
       <div className="grid gap-4 md:grid-cols-2">
         <GlassCard className="space-y-2 text-xs">
-          <div className="flex items-center gap-2 font-semibold text-slate-100">
+          <div className="flex items-center gap-2 font-semibold text-zinc-100">
             <ShieldCheck className="h-4 w-4 text-emerald-400" />
             Security Architecture
           </div>
-          <ul className="space-y-1 text-slate-400">
+          <ul className="space-y-1 text-zinc-400">
             <li>• Strict frontend/backend IPC separation via Tauri 2 capabilities.</li>
             <li>• OS credential storage with AES-256-GCM encrypted fallback.</li>
             <li>• Zero plaintext tokens or passwords stored or sent to JS.</li>
@@ -98,12 +103,12 @@ export function AboutPage() {
         </GlassCard>
 
         <GlassCard className="space-y-2 text-xs">
-          <div className="flex items-center gap-2 font-semibold text-slate-100">
-            <Lock className="h-4 w-4 text-cyan-300" />
+          <div className="flex items-center gap-2 font-semibold text-zinc-100">
+            <Lock className="h-4 w-4 text-[var(--accent-primary)]" />
             Compliance & Notice
           </div>
-          <p className="text-slate-400 leading-relaxed">
-            JABAZ Launcher is an independent Minecraft launcher and is not affiliated with, endorsed by, or sponsored by Mojang AB, Microsoft Corporation, Modrinth, or CurseForge. Official game files are retrieved strictly from legitimate distribution endpoints and require verified game ownership.
+          <p className="text-zinc-400 leading-relaxed">
+            JABAZ Launcher V1 is an independent Minecraft launcher and is not affiliated with, endorsed by, or sponsored by Mojang AB, Microsoft Corporation, Modrinth, or CurseForge. Official game files are retrieved strictly from legitimate distribution endpoints and require verified game ownership.
           </p>
         </GlassCard>
       </div>
@@ -150,6 +155,15 @@ export function AboutPage() {
           </div>
         </form>
       </Modal>
+
+      <FloatingSubDock
+        layoutId="system-sub-dock"
+        items={[
+          { id: 'settings', label: 'Settings', icon: Settings, to: '/settings' },
+          { id: 'accounts', label: 'Accounts', icon: User, to: '/accounts' },
+          { id: 'about', label: 'About', icon: Info, to: '/about', active: true },
+        ]}
+      />
     </div>
   );
 }

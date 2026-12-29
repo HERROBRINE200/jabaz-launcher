@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
-import { open, save } from '@tauri-apps/plugin-dialog';
-import { Copy, Download, FileUp, Package, Plus, Trash2 } from 'lucide-react';
-import { EmptyState, GlassCard, Modal, PageHeader } from '@/components/ui/GlassPrimitives';
+import { Activity, Copy, Download, FileUp, Package, Palette, Plus, Puzzle, Sun, Trash2 } from 'lucide-react';
+import { EmptyState, FloatingSubDock, GlassCard, Modal, PageHeader } from '@/components/ui/GlassPrimitives';
 import { useLauncherStore } from '@/store/useLauncherStore';
-import { api, extractErrorMessage, isTauriRuntime } from '@/lib/api';
+import { api, extractErrorMessage, isTauriRuntime, pickFile, saveFile } from '@/lib/api';
 import type { ModpackRecord } from '@/types';
 
 export function ModpacksPage() {
@@ -31,11 +30,11 @@ export function ModpacksPage() {
   }, []);
 
   async function importMrpack() {
-    const picked = await open({
-      filters: [{ name: 'Modrinth Modpack', extensions: ['mrpack', 'zip'] }],
-    });
-    if (!picked || typeof picked !== 'string') return;
     try {
+      const picked = await pickFile({
+        filters: [{ name: 'Modrinth Modpack', extensions: ['mrpack', 'zip'] }],
+      });
+      if (!picked) return;
       const rec = await api.importMrpack(picked);
       await Promise.all([loadPacks(), refreshProfiles()]);
       pushToast({ kind: 'success', title: `Imported ${rec.name}` });
@@ -45,11 +44,11 @@ export function ModpacksPage() {
   }
 
   async function importCf() {
-    const picked = await open({
-      filters: [{ name: 'CurseForge Pack ZIP', extensions: ['zip'] }],
-    });
-    if (!picked || typeof picked !== 'string') return;
     try {
+      const picked = await pickFile({
+        filters: [{ name: 'CurseForge Pack ZIP', extensions: ['zip'] }],
+      });
+      if (!picked) return;
       const rec = await api.importCurseforgePack(picked);
       await Promise.all([loadPacks(), refreshProfiles()]);
       pushToast({
@@ -94,14 +93,14 @@ export function ModpacksPage() {
             <GlassCard key={pack.id} className="space-y-3">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h3 className="font-display text-base font-semibold text-slate-100">{pack.name}</h3>
-                  <p className="mt-0.5 text-xs text-slate-400">
+                  <h3 className="font-display text-base font-semibold text-zinc-100">{pack.name}</h3>
+                  <p className="mt-0.5 text-xs text-zinc-400">
                     v{pack.version} • by {pack.author} • MC {pack.minecraft_version} ({pack.loader})
                   </p>
                 </div>
                 <span className="badge-glass uppercase text-[10px]">{pack.source_format}</span>
               </div>
-              {pack.description && <p className="text-xs text-slate-300">{pack.description}</p>}
+              {pack.description && <p className="text-xs text-zinc-300">{pack.description}</p>}
               {pack.missing_deps.length > 0 && (
                 <p className="rounded-lg border border-amber-400/25 bg-amber-400/10 px-2.5 py-1.5 text-[11px] text-amber-200">
                   {pack.missing_deps.length} unresolved or pending dependency reference(s).
@@ -110,10 +109,14 @@ export function ModpacksPage() {
               <div className="flex flex-wrap gap-2 pt-1">
                 <button
                   onClick={async () => {
-                    const dest = await save({ defaultPath: `${pack.name}.mrpack` });
-                    if (dest) {
-                      await api.exportMrpack(pack.id, dest);
-                      pushToast({ kind: 'success', title: 'Exported .mrpack' });
+                    try {
+                      const dest = await saveFile({ defaultPath: `${pack.name}.mrpack` });
+                      if (dest) {
+                        await api.exportMrpack(pack.id, dest);
+                        pushToast({ kind: 'success', title: 'Exported .mrpack' });
+                      }
+                    } catch (err) {
+                      pushToast({ kind: 'error', title: 'Export failed', message: extractErrorMessage(err) });
                     }
                   }}
                   className="btn-secondary py-1.5 text-xs"
@@ -122,9 +125,13 @@ export function ModpacksPage() {
                 </button>
                 <button
                   onClick={async () => {
-                    await api.duplicateModpack(pack.id);
-                    await Promise.all([loadPacks(), refreshProfiles()]);
-                    pushToast({ kind: 'success', title: 'Modpack duplicated' });
+                    try {
+                      await api.duplicateModpack(pack.id);
+                      await Promise.all([loadPacks(), refreshProfiles()]);
+                      pushToast({ kind: 'success', title: 'Modpack duplicated' });
+                    } catch (err) {
+                      pushToast({ kind: 'error', title: 'Duplicate failed', message: extractErrorMessage(err) });
+                    }
                   }}
                   className="btn-secondary py-1.5 text-xs"
                 >
@@ -132,8 +139,13 @@ export function ModpacksPage() {
                 </button>
                 <button
                   onClick={async () => {
-                    await api.deleteModpack(pack.id);
-                    await loadPacks();
+                    try {
+                      await api.deleteModpack(pack.id);
+                      await loadPacks();
+                      pushToast({ kind: 'info', title: `Deleted ${pack.name}` });
+                    } catch (err) {
+                      pushToast({ kind: 'error', title: 'Delete failed', message: extractErrorMessage(err) });
+                    }
                   }}
                   className="btn-danger py-1.5 text-xs ml-auto"
                 >
@@ -192,7 +204,7 @@ export function ModpacksPage() {
               className="input-glass"
             >
               {['fabric', 'quilt', 'forge', 'neoforge', 'vanilla'].map((l) => (
-                <option key={l} value={l} className="bg-obsidian-900">
+                <option key={l} value={l} className="bg-zinc-950">
                   {l}
                 </option>
               ))}
@@ -215,6 +227,16 @@ export function ModpacksPage() {
           </div>
         </form>
       </Modal>
+
+      <FloatingSubDock
+        layoutId="explore-sub-dock"
+        items={[
+          { id: 'mods', label: 'Mods', icon: Puzzle, to: '/mods' },
+          { id: 'packs', label: 'Resource Packs', icon: Palette, to: '/resource-packs' },
+          { id: 'shaders', label: 'Shaders', icon: Sun, to: '/shaders' },
+          { id: 'modpacks', label: 'Modpacks', icon: Activity, to: '/modpacks', active: true },
+        ]}
+      />
     </div>
   );
 }

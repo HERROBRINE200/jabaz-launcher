@@ -1,18 +1,19 @@
 import { useEffect, useState } from 'react';
 import {
+  Box,
   Copy,
   Download,
   FolderOpen,
+  Layers,
   Play,
   RefreshCw,
   ShieldAlert,
   Trash2,
   Wrench,
 } from 'lucide-react';
-import { save } from '@tauri-apps/plugin-dialog';
-import { EmptyState, GlassCard, Modal, PageHeader } from '@/components/ui/GlassPrimitives';
+import { EmptyState, FloatingSubDock, GlassCard, GlassSwitch, GlassTabs, Modal, PageHeader } from '@/components/ui/GlassPrimitives';
 import { useLauncherStore } from '@/store/useLauncherStore';
-import { api, extractErrorMessage, isTauriRuntime } from '@/lib/api';
+import { api, extractErrorMessage, isTauriRuntime, saveFile } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import type { CrashReportItem, JavaRuntime, Profile } from '@/types';
 
@@ -96,19 +97,16 @@ export function InstallationsPage() {
         title="Installations, Java & Diagnostics"
         subtitle="Manage isolated profiles, verify game files, configure Java runtimes, and inspect crash reports."
         actions={
-          <div className="flex rounded-xl border border-white/10 bg-white/[0.04] p-1">
-            {(['profiles', 'java', 'crashes'] as const).map((t) => (
-              <button
-                key={t}
-                onClick={() => setTab(t)}
-                className={`rounded-lg px-3.5 py-1.5 text-xs font-medium capitalize transition ${
-                  tab === t ? 'bg-cyan-400/20 text-cyan-200' : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {t === 'crashes' ? `Crash Analyzer (${crashes.length})` : t === 'java' ? 'Java Manager' : 'Profiles'}
-              </button>
-            ))}
-          </div>
+          <GlassTabs
+            layoutId="installations-tabs"
+            value={tab}
+            onChange={setTab}
+            tabs={[
+              { id: 'profiles', label: 'Profiles' },
+              { id: 'java', label: 'Java Manager' },
+              { id: 'crashes', label: 'Crash Analyzer', badge: crashes.length },
+            ]}
+          />
         }
       />
 
@@ -126,28 +124,33 @@ export function InstallationsPage() {
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <div className="flex items-center gap-2">
-                      <h3 className="font-display text-base font-semibold text-slate-100">{p.name}</h3>
+                      <h3 className="font-display text-base font-semibold text-zinc-100">{p.name}</h3>
                       {p.is_default && (
                         <span className="rounded-md bg-cyan-400/15 px-2 py-0.5 text-[10px] font-semibold uppercase text-cyan-300">
                           Default
                         </span>
                       )}
                     </div>
-                    <p className="mt-0.5 text-xs text-slate-400">
+                    <p className="mt-0.5 text-xs text-zinc-400">
                       MC {p.minecraft_version} • {p.loader}
                       {p.loader_version ? ` ${p.loader_version}` : ''} • {p.ram_min_mb}–{p.ram_max_mb} MB
                     </p>
                   </div>
-                  <span className="text-[11px] text-slate-500">{formatDate(p.last_played_at)}</span>
+                  <span className="text-[11px] text-white0">{formatDate(p.last_played_at)}</span>
                 </div>
 
-                <p className="truncate font-mono text-[11px] text-slate-500">{p.game_dir}</p>
+                <p className="truncate font-mono text-[11px] text-white0">{p.game_dir}</p>
 
                 <div className="flex flex-wrap gap-2 pt-1">
                   <button
-                    onClick={() => {
+                    onClick={async () => {
                       setSelectedProfileId(p.id);
-                      void api.setDefaultProfile(p.id).then(refreshProfiles);
+                      try {
+                        await api.setDefaultProfile(p.id);
+                        await refreshProfiles();
+                      } catch (err) {
+                        pushToast({ kind: 'error', title: 'Select failed', message: extractErrorMessage(err) });
+                      }
                     }}
                     className="btn-primary py-1.5 text-xs"
                   >
@@ -201,16 +204,24 @@ export function InstallationsPage() {
         <div className="space-y-4">
           <GlassCard className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="font-display text-base font-semibold text-slate-100">
+              <h2 className="font-display text-base font-semibold text-zinc-100">
                 Detected Java Runtimes
               </h2>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-zinc-400">
                 Matches Minecraft metadata requirements (Java 21 for 1.20.5+, Java 17 for 1.18–1.20.4, Java 8 for 1.16.5 and older).
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
               <button
-                onClick={() => void api.detectJavaRuntimes().then(setJavas)}
+                onClick={async () => {
+                  try {
+                    const list = await api.detectJavaRuntimes();
+                    setJavas(list);
+                    pushToast({ kind: 'info', title: `Found ${list.length} Java runtime(s)` });
+                  } catch (err) {
+                    pushToast({ kind: 'error', title: 'Rescan failed', message: extractErrorMessage(err) });
+                  }
+                }}
                 className="btn-secondary text-xs"
               >
                 <RefreshCw className="h-3.5 w-3.5" /> Rescan
@@ -230,14 +241,14 @@ export function InstallationsPage() {
 
           <div className="grid gap-3 md:grid-cols-2">
             {javas.length === 0 ? (
-              <GlassCard className="md:col-span-2 text-center text-sm text-slate-400">
+              <GlassCard className="md:col-span-2 text-center text-sm text-zinc-400">
                 No Java runtimes detected yet. Click Rescan or install Eclipse Temurin above.
               </GlassCard>
             ) : (
               javas.map((rt) => (
                 <GlassCard key={rt.path} className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <span className="font-display text-sm font-semibold text-slate-100">
+                    <span className="font-display text-sm font-semibold text-zinc-100">
                       Java {rt.major} ({rt.vendor})
                     </span>
                     <span className="badge-glass">
@@ -245,7 +256,7 @@ export function InstallationsPage() {
                     </span>
                   </div>
                   <p className="font-mono text-xs text-cyan-300">{rt.version}</p>
-                  <p className="truncate font-mono text-[11px] text-slate-500">{rt.path}</p>
+                  <p className="truncate font-mono text-[11px] text-white0">{rt.path}</p>
                 </GlassCard>
               ))
             )}
@@ -257,8 +268,8 @@ export function InstallationsPage() {
         <div className="space-y-4">
           <GlassCard className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="font-display text-base font-semibold text-slate-100">Crash Analyzer</h2>
-              <p className="text-xs text-slate-400">
+              <h2 className="font-display text-base font-semibold text-zinc-100">Crash Analyzer</h2>
+              <p className="text-xs text-zinc-400">
                 Scans local profile crash-reports locally. Nothing is ever uploaded automatically.
               </p>
             </div>
@@ -285,14 +296,14 @@ export function InstallationsPage() {
                             ? 'bg-rose-500/20 text-rose-300'
                             : c.confidence === 'possible'
                               ? 'bg-amber-400/20 text-amber-200'
-                              : 'bg-slate-500/20 text-slate-300'
+                              : 'bg-white/10 text-zinc-300'
                         }`}
                       >
                         {c.confidence}
                       </span>
-                      <p className="truncate text-sm font-semibold text-slate-100">{c.summary}</p>
+                      <p className="truncate text-sm font-semibold text-zinc-100">{c.summary}</p>
                     </div>
-                    <p className="mt-1 text-xs text-slate-400">{c.likely_cause}</p>
+                    <p className="mt-1 text-xs text-zinc-400">{c.likely_cause}</p>
                   </div>
                   <div className="flex gap-2">
                     <button onClick={() => setSelectedCrash(c)} className="btn-secondary text-xs">
@@ -300,10 +311,14 @@ export function InstallationsPage() {
                     </button>
                     <button
                       onClick={async () => {
-                        const dest = await save({ defaultPath: `${c.file_name}.diagnostic.txt` });
-                        if (dest) {
-                          await api.exportCrashReport(c.id, dest);
-                          pushToast({ kind: 'success', title: 'Report exported' });
+                        try {
+                          const dest = await saveFile({ defaultPath: `${c.file_name}.diagnostic.txt` });
+                          if (dest) {
+                            await api.exportCrashReport(c.id, dest);
+                            pushToast({ kind: 'success', title: 'Report exported' });
+                          }
+                        } catch (err) {
+                          pushToast({ kind: 'error', title: 'Export failed', message: extractErrorMessage(err) });
                         }
                       }}
                       className="btn-secondary text-xs"
@@ -349,7 +364,7 @@ export function InstallationsPage() {
             }}
           >
             <div>
-              <label className="mb-1 block text-xs text-slate-300">Profile Name</label>
+              <label className="mb-1 block text-xs text-zinc-300">Profile Name</label>
               <input
                 value={editing.name}
                 onChange={(e) => setEditing({ ...editing, name: e.target.value })}
@@ -358,7 +373,7 @@ export function InstallationsPage() {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="mb-1 block text-xs text-slate-300">Min RAM (MB)</label>
+                <label className="mb-1 block text-xs text-zinc-300">Min RAM (MB)</label>
                 <input
                   type="number"
                   value={editing.ram_min_mb}
@@ -367,7 +382,7 @@ export function InstallationsPage() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs text-slate-300">Max RAM (MB)</label>
+                <label className="mb-1 block text-xs text-zinc-300">Max RAM (MB)</label>
                 <input
                   type="number"
                   value={editing.ram_max_mb}
@@ -376,7 +391,7 @@ export function InstallationsPage() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs text-slate-300">Width</label>
+                <label className="mb-1 block text-xs text-zinc-300">Width</label>
                 <input
                   type="number"
                   value={editing.resolution_width}
@@ -387,7 +402,7 @@ export function InstallationsPage() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs text-slate-300">Height</label>
+                <label className="mb-1 block text-xs text-zinc-300">Height</label>
                 <input
                   type="number"
                   value={editing.resolution_height}
@@ -399,22 +414,22 @@ export function InstallationsPage() {
               </div>
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-300">Java Executable Override</label>
+              <label className="mb-1 block text-xs text-zinc-300">Java Executable Override</label>
               <select
                 value={editing.java_path ?? ''}
                 onChange={(e) => setEditing({ ...editing, java_path: e.target.value || null })}
                 className="input-glass"
               >
-                <option value="" className="bg-obsidian-900">Auto-detect compatible Java</option>
+                <option value="" className="bg-zinc-950">Auto-detect compatible Java</option>
                 {javas.map((j) => (
-                  <option key={j.path} value={j.path} className="bg-obsidian-900">
+                  <option key={j.path} value={j.path} className="bg-zinc-950">
                     Java {j.major} ({j.vendor}) — {j.path}
                   </option>
                 ))}
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-300">JVM Arguments</label>
+              <label className="mb-1 block text-xs text-zinc-300">JVM Arguments</label>
               <textarea
                 rows={3}
                 value={editing.jvm_args}
@@ -422,14 +437,12 @@ export function InstallationsPage() {
                 className="input-glass font-mono text-xs"
               />
             </div>
-            <label className="flex items-center gap-2 text-xs text-slate-300">
-              <input
-                type="checkbox"
-                checked={editing.fullscreen}
-                onChange={(e) => setEditing({ ...editing, fullscreen: e.target.checked })}
-              />
-              Launch in fullscreen
-            </label>
+            <GlassSwitch
+              size="sm"
+              checked={editing.fullscreen}
+              onChange={(checked) => setEditing({ ...editing, fullscreen: checked })}
+              label="Launch in fullscreen"
+            />
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setEditing(null)} className="btn-secondary">
                 Cancel
@@ -452,7 +465,7 @@ export function InstallationsPage() {
       >
         {confirmDelete && (
           <div className="space-y-4">
-            <p className="text-sm text-slate-300">
+            <p className="text-sm text-zinc-300">
               Delete <strong className="text-white">{confirmDelete.name}</strong> and its isolated
               instance folder?
             </p>
@@ -494,26 +507,34 @@ export function InstallationsPage() {
         {selectedCrash && (
           <div className="space-y-4 text-xs">
             <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-              <p className="font-semibold text-slate-100">{selectedCrash.likely_cause}</p>
-              <p className="mt-1 text-slate-400">
+              <p className="font-semibold text-zinc-100">{selectedCrash.likely_cause}</p>
+              <p className="mt-1 text-zinc-400">
                 Confidence: {selectedCrash.confidence} • MC: {selectedCrash.minecraft_version ?? 'Unknown'} • Java:{' '}
                 {selectedCrash.java_version ?? 'Unknown'}
               </p>
             </div>
             <div>
-              <p className="mb-1.5 font-semibold text-slate-200">Troubleshooting Suggestions</p>
-              <ul className="list-disc space-y-1 pl-5 text-slate-300">
+              <p className="mb-1.5 font-semibold text-zinc-200">Troubleshooting Suggestions</p>
+              <ul className="list-disc space-y-1 pl-5 text-zinc-300">
                 {selectedCrash.suggestions.map((s, i) => (
                   <li key={i}>{s}</li>
                 ))}
               </ul>
             </div>
-            <pre className="max-h-72 overflow-auto rounded-xl border border-white/[0.06] bg-obsidian-950 p-3 font-mono text-[11px] text-slate-300">
+            <pre className="max-h-72 overflow-auto rounded-xl border border-white/[0.06] bg-black/60 p-3 font-mono text-[11px] text-zinc-300">
               {selectedCrash.excerpt}
             </pre>
           </div>
         )}
       </Modal>
+
+      <FloatingSubDock
+        layoutId="profiles-sub-dock"
+        items={[
+          { id: 'installations', label: 'Installations & Java', icon: Layers, to: '/installations', active: true },
+          { id: 'versions', label: 'Version Manager', icon: Box, to: '/versions' },
+        ]}
+      />
     </div>
   );
 }

@@ -1,10 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   CheckCircle2,
   Copy,
+  Download,
   FolderOpen,
   Gauge,
+  Home,
+  Layers,
   MemoryStick,
   Play,
   Puzzle,
@@ -15,15 +18,21 @@ import {
   Terminal,
   Trash2,
   Upload,
-  Wrench,
   XCircle,
 } from 'lucide-react';
-import heroBackdrop from '@/assets/hero-backdrop.webp';
 import { MinecraftPlayer3D, type PlayerPose } from '@/components/player/MinecraftPlayer3D';
-import { EmptyState, GlassCard, PageHeader } from '@/components/ui/GlassPrimitives';
+import {
+  EmptyState,
+  FloatingSubDock,
+  GlassCard,
+  GlassTabs,
+  PageHeader,
+  StatusPulse,
+} from '@/components/ui/GlassPrimitives';
 import { useLauncherStore } from '@/store/useLauncherStore';
 import { api, extractErrorMessage, isTauriRuntime } from '@/lib/api';
 import { formatDuration } from '@/lib/format';
+import { SKIN_PRESETS } from '@/lib/skinPresets';
 import type { JavaCompatibility, ServerEntry } from '@/types';
 
 export function PlayPage() {
@@ -38,6 +47,12 @@ export function PlayPage() {
   const refreshRunningSessions = useLauncherStore((s) => s.refreshRunningSessions);
   const localPreviewSkin = useLauncherStore((s) => s.localPreviewSkin);
   const setLocalPreviewSkin = useLauncherStore((s) => s.setLocalPreviewSkin);
+  const selectedSkinPreset = useLauncherStore((s) => s.selectedSkinPreset);
+  const setSelectedSkinPreset = useLauncherStore((s) => s.setSelectedSkinPreset);
+  const skinModelType = useLauncherStore((s) => s.skinModelType);
+  const setSkinModelType = useLauncherStore((s) => s.setSkinModelType);
+  const skinLayers = useLauncherStore((s) => s.skinLayers);
+  const setAllSkinOuterLayers = useLauncherStore((s) => s.setAllSkinOuterLayers);
   const pushToast = useLauncherStore((s) => s.pushToast);
 
   const [servers, setServers] = useState<ServerEntry[]>([]);
@@ -59,21 +74,24 @@ export function PlayPage() {
     activeAccount?.skin_url ??
     (activeAccount ? `https://mc-heads.net/skin/${encodeURIComponent(activeAccount.username)}` : null);
 
+  const outerLayersOn = skinLayers.hat || skinLayers.jacket || skinLayers.sleeves || skinLayers.pants;
+
   useEffect(() => {
     if (!isTauriRuntime()) return;
     api.listServers().then(setServers).catch(() => {});
   }, []);
 
+  const activeMcVersion = active?.minecraft_version;
   useEffect(() => {
-    if (!isTauriRuntime() || !active) {
+    if (!isTauriRuntime() || !activeMcVersion) {
       setJavaCompat(null);
       return;
     }
     api
-      .checkJavaCompatibility(active.minecraft_version)
+      .checkJavaCompatibility(activeMcVersion)
       .then(setJavaCompat)
       .catch(() => setJavaCompat(null));
-  }, [active?.minecraft_version]);
+  }, [activeMcVersion]);
 
   async function launch(addr?: string) {
     if (!active) return;
@@ -106,8 +124,7 @@ export function PlayPage() {
     }
   }
 
-  function handleSkinUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+  function handleSkinFile(file: File | undefined) {
     if (!file) return;
     if (!file.type.startsWith('image/png')) {
       pushToast({ kind: 'warning', title: 'Sirf PNG skin upload karo', message: '64x64 standard Minecraft skin PNG use karo.' });
@@ -121,7 +138,12 @@ export function PlayPage() {
     reader.onload = () => {
       if (typeof reader.result === 'string') {
         setLocalPreviewSkin(reader.result);
-        pushToast({ kind: 'success', title: '3D skin preview update ho gaya', message: 'Ye local launcher preview hai.' });
+        setAllSkinOuterLayers(true);
+        pushToast({
+          kind: 'success',
+          title: '3D skin & outer layers loaded!',
+          message: 'Drag & zoom karke saare 3D layers inspect karo.',
+        });
       }
     };
     reader.readAsDataURL(file);
@@ -166,111 +188,167 @@ export function PlayPage() {
   ];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <PageHeader
-        title="Play Command Center"
-        subtitle="Apna 3D player character dekho, readiness verify karo, quick-connect karo aur direct launch karo."
+        title="Play Cockpit"
+        subtitle="3D character stage, pre-launch verification, quick-connect aur live console."
       />
 
-      {/* Cinematic 2-column Play Stage */}
-      <div className="grid gap-5 xl:grid-cols-12">
-        {/* LEFT: Interactive 3D Player Stage */}
+      <div className="grid gap-4 xl:grid-cols-12">
+        {/* LEFT: 3D Preview Stage */}
         <GlassCard
           elevated
-          className="relative xl:col-span-5 overflow-hidden flex flex-col items-center justify-between min-h-[450px] p-6"
+          spotlight
+          className="relative xl:col-span-5 flex flex-col items-center justify-between min-h-[450px] p-5"
         >
-          <img
-            src={heroBackdrop}
-            alt=""
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-30"
-          />
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-obsidian-950/35 via-transparent to-obsidian-950/90" />
-
-          {/* Top pose toolbar */}
-          <div className="relative z-10 flex w-full flex-wrap items-center justify-between gap-2">
-            <div className="flex rounded-xl border border-white/10 bg-obsidian-950/70 p-1 backdrop-blur-md">
-              {(['idle', 'walk', 'wave'] as const).map((p) => (
-                <button
-                  key={p}
-                  onClick={() => setPose(p)}
-                  className={`rounded-lg px-2.5 py-1 text-[11px] font-medium capitalize transition ${
-                    pose === p ? 'bg-cyan-400/20 text-cyan-200' : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {p}
-                </button>
-              ))}
-            </div>
-
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+            <GlassTabs
+              layoutId="play-pose-tabs"
+              value={pose}
+              onChange={setPose}
+              tabs={[
+                { id: 'idle', label: 'Idle' },
+                { id: 'walk', label: 'Walk' },
+                { id: 'run', label: 'Run' },
+                { id: 'wave', label: 'Wave' },
+                { id: 'fly', label: 'Fly' },
+              ]}
+            />
             <div className="flex items-center gap-1.5">
               <button
                 onClick={() => setAutoRotate((v) => !v)}
                 className={`rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition ${
                   autoRotate
-                    ? 'border-cyan-400/35 bg-cyan-400/15 text-cyan-200'
-                    : 'border-white/10 bg-obsidian-950/70 text-slate-400'
+                    ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-white'
+                    : 'border-white/15 bg-white/[0.05] text-zinc-400'
                 }`}
                 title="Toggle auto rotation"
               >
                 <RotateCw className={`h-3.5 w-3.5 ${autoRotate ? 'animate-spin' : ''}`} style={{ animationDuration: '6s' }} />
               </button>
               <label className="btn-secondary py-1.5 px-2.5 text-[11px] cursor-pointer">
-                <Upload className="h-3.5 w-3.5 text-cyan-300" />
+                <Upload className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
                 Skin PNG
-                <input type="file" accept="image/png" onChange={handleSkinUpload} className="hidden" />
+                <input
+                  type="file"
+                  accept="image/png"
+                  onChange={(e) => {
+                    handleSkinFile(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                  className="hidden"
+                />
               </label>
             </div>
           </div>
 
-          {/* 3D Minecraft Player */}
-          <div className="relative z-10 my-2">
+          <div
+            className="my-1 flex flex-col items-center"
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              handleSkinFile(e.dataTransfer.files?.[0]);
+            }}
+          >
             <MinecraftPlayer3D
               skinUrl={skinSrc}
-              username={activeAccount?.username ?? 'JABAZ Preview'}
+              username={activeAccount?.username ?? 'JABAZ Player'}
               pose={pose}
-              scale={1.08}
+              width={265}
+              height={305}
+              zoom={0.86}
               autoRotate={autoRotate}
+              showPedestal={false}
             />
           </div>
 
-          {/* Bottom hint & cosmetic link */}
-          <div className="relative z-10 flex w-full items-center justify-between text-[11px] text-slate-400">
-            <span>Drag character to rotate 360°</span>
-            <Link to="/cosmetics" className="font-medium text-cyan-300 hover:underline">
-              Open 3D Cosmetics →
-            </Link>
+          <div className="w-full space-y-2.5 border-t border-white/[0.08] pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setAllSkinOuterLayers(!outerLayersOn)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                    outerLayersOn
+                      ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-white'
+                      : 'border-white/15 bg-white/[0.05] text-zinc-400'
+                  }`}
+                >
+                  <Layers className="h-3 w-3" />
+                  3D Layers: {outerLayersOn ? 'ON' : 'OFF'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSkinModelType(
+                      skinModelType === 'auto-detect'
+                        ? 'default'
+                        : skinModelType === 'default'
+                          ? 'slim'
+                          : 'auto-detect'
+                    )
+                  }
+                  className="rounded-lg border border-white/15 bg-white/[0.05] px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition hover:bg-white/[0.10]"
+                >
+                  Model: {skinModelType === 'auto-detect' ? 'Auto' : skinModelType === 'slim' ? 'Slim (3px)' : 'Classic (4px)'}
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                {SKIN_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => setSelectedSkinPreset(preset.id)}
+                    title={preset.name}
+                    className={`h-4 w-4 rounded-full border transition-transform ${
+                      !localPreviewSkin && selectedSkinPreset === preset.id
+                        ? 'scale-125 border-white shadow-md'
+                        : 'border-white/30 opacity-75 hover:opacity-100'
+                    }`}
+                    style={{ backgroundColor: preset.accent }}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between text-[11px] text-zinc-400">
+              <span>Drag to rotate • Scroll to zoom</span>
+              <Link to="/cosmetics" className="font-semibold text-[var(--accent-primary)] hover:underline">
+                Open Looks Studio →
+              </Link>
+            </div>
           </div>
         </GlassCard>
 
         {/* RIGHT: Launch Cockpit */}
-        <div className="xl:col-span-7 space-y-5">
+        <div className="xl:col-span-7 space-y-4">
           {!active ? (
             <EmptyState
               icon={<Play className="h-5 w-5" />}
               title="Koi profile ready nahi hai"
-              description="Versions page se Minecraft Vanilla, Fabric, Forge, NeoForge ya Quilt install karke pehla profile banao."
+              description="Versions mein jaakar Minecraft Vanilla, Fabric, Forge, NeoForge ya Quilt install karke pehla profile banao."
               action={
-                <Link to="/versions" className="btn-primary">
+                <Link to="/versions" className="btn-primary text-xs">
                   Install First Version
                 </Link>
               }
             />
           ) : (
-            <GlassCard elevated className="space-y-5">
+            <GlassCard elevated spotlight className="space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="rounded-md border border-cyan-400/30 bg-cyan-400/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-cyan-300">
+                    <span className="rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
                       {active.loader}
                     </span>
-                    <span className="text-xs font-mono text-slate-400">
+                    <span className="text-xs font-mono text-zinc-400">
                       MC {active.minecraft_version}
                       {active.loader_version ? ` • ${active.loader_version}` : ''}
                     </span>
                   </div>
                   <h2 className="mt-1.5 font-display text-2xl font-bold text-white">{active.name}</h2>
-                  <p className="mt-0.5 text-xs text-slate-400">
+                  <p className="mt-0.5 text-xs text-zinc-400">
                     {active.resolution_width}×{active.resolution_height}
                     {active.fullscreen ? ' (Fullscreen)' : ''} • Playtime: {formatDuration(active.play_time_seconds)}
                   </p>
@@ -283,24 +361,23 @@ export function PlayPage() {
                   className="input-glass w-auto min-w-[200px] py-2 text-xs"
                 >
                   {profiles.map((p) => (
-                    <option key={p.id} value={p.id} className="bg-obsidian-900">
+                    <option key={p.id} value={p.id} className="bg-zinc-900">
                       {p.name} ({p.minecraft_version})
                     </option>
                   ))}
                 </select>
               </div>
 
-              {/* Quick Connect + Huge PLAY button */}
               <div className="grid gap-3 sm:grid-cols-5 items-end">
                 <div className="sm:col-span-3">
-                  <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                  <label className="mb-1.5 block text-xs font-medium text-zinc-300">
                     Quick Connect Multiplayer Server (optional)
                   </label>
                   <input
                     value={quickConnect}
                     onChange={(e) => setQuickConnect(e.target.value)}
                     placeholder="play.example.com:25565"
-                    className="input-glass py-3"
+                    className="input-glass py-2.5"
                   />
                 </div>
                 <button
@@ -308,15 +385,14 @@ export function PlayPage() {
                   disabled={launching || isRunning}
                   className="btn-play-hero sm:col-span-2 w-full"
                 >
-                  <Play className="h-5 w-5 fill-current" />
+                  <Play className="h-4 w-4 fill-current" />
                   {isRunning ? 'RUNNING' : launching ? 'STARTING...' : 'PLAY NOW'}
                 </button>
               </div>
 
-              {/* Saved Servers quick chips */}
               {servers.length > 0 && (
                 <div>
-                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
                     Instant Join Servers
                   </p>
                   <div className="flex flex-wrap gap-2">
@@ -326,7 +402,7 @@ export function PlayPage() {
                         onClick={() => void launch(`${srv.address}:${srv.port}`)}
                         className="btn-secondary py-1.5 text-xs"
                       >
-                        <Server className="h-3.5 w-3.5 text-cyan-300" />
+                        <Server className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
                         {srv.name}
                       </button>
                     ))}
@@ -334,27 +410,25 @@ export function PlayPage() {
                 </div>
               )}
 
-              {/* RAM Gauge */}
-              <div className="rounded-xl border border-white/[0.07] bg-obsidian-950/50 p-3.5">
+              <div className="rounded-xl border border-white/[0.08] bg-black/30 p-3.5">
                 <div className="mb-1.5 flex items-center justify-between text-xs">
-                  <span className="flex items-center gap-1.5 text-slate-300">
-                    <MemoryStick className="h-3.5 w-3.5 text-violet-300" />
+                  <span className="flex items-center gap-1.5 text-zinc-300">
+                    <MemoryStick className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
                     Allocated Heap Memory
                   </span>
-                  <span className="font-mono font-semibold text-cyan-200">
+                  <span className="font-mono font-semibold text-white">
                     {active.ram_min_mb} MB – {active.ram_max_mb} MB
                     {system ? ` (${ramPct}% of ${(system.total_memory_mb / 1024).toFixed(0)} GB)` : ''}
                   </span>
                 </div>
                 <div className="h-2 overflow-hidden rounded-full bg-white/10">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-cyan-400 via-blue-500 to-violet-500 transition-all"
-                    style={{ width: `${ramPct}%` }}
+                    className="h-full rounded-full transition-all"
+                    style={{ width: `${ramPct}%`, backgroundColor: 'var(--accent-primary)' }}
                   />
                 </div>
               </div>
 
-              {/* Utility Action Dock */}
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                 <button
                   onClick={() =>
@@ -362,52 +436,53 @@ export function PlayPage() {
                       .openFolderInOs(active.game_dir)
                       .catch((e) => pushToast({ kind: 'error', title: 'Folder error', message: extractErrorMessage(e) }))
                   }
-                  className="btn-secondary flex-col gap-1 py-2.5 text-[11px]"
+                  className="btn-secondary flex-col gap-1 py-2 text-[11px]"
                 >
-                  <FolderOpen className="h-4 w-4 text-cyan-300" /> Folder
+                  <FolderOpen className="h-4 w-4 text-[var(--accent-primary)]" /> Folder
                 </button>
                 <button
                   onClick={() => void handleRepair()}
                   disabled={repairing}
-                  className="btn-secondary flex-col gap-1 py-2.5 text-[11px]"
+                  className="btn-secondary flex-col gap-1 py-2 text-[11px]"
                 >
-                  <RefreshCw className={`h-4 w-4 text-blue-300 ${repairing ? 'animate-spin' : ''}`} /> Repair
+                  <RefreshCw className={`h-4 w-4 text-sky-400 ${repairing ? 'animate-spin' : ''}`} /> Repair
                 </button>
-                <Link to="/mods" className="btn-secondary flex-col gap-1 py-2.5 text-[11px]">
-                  <Puzzle className="h-4 w-4 text-violet-300" /> Mods
+                <Link to="/mods" className="btn-secondary flex-col gap-1 py-2 text-[11px]">
+                  <Puzzle className="h-4 w-4 text-emerald-400" /> Mods
                 </Link>
-                <Link to="/performance" className="btn-secondary flex-col gap-1 py-2.5 text-[11px]">
-                  <Gauge className="h-4 w-4 text-emerald-300" /> Perf Lab
+                <Link to="/performance" className="btn-secondary flex-col gap-1 py-2 text-[11px]">
+                  <Gauge className="h-4 w-4 text-amber-400" /> Perf Lab
                 </Link>
-                <Link to="/pvp-client" className="btn-secondary flex-col gap-1 py-2.5 text-[11px]">
-                  <Shield className="h-4 w-4 text-amber-300" /> PvP HUD
+                <Link to="/pvp-client" className="btn-secondary flex-col gap-1 py-2 text-[11px]">
+                  <Shield className="h-4 w-4 text-violet-400" /> PvP HUD
                 </Link>
               </div>
             </GlassCard>
           )}
 
-          {/* Pre-Launch Readiness Checklist */}
-          <GlassCard className="grid gap-2.5 sm:grid-cols-2 p-4">
-            {checklist.map((item) => (
-              <Link
-                key={item.label}
-                to={item.to}
-                className="flex items-center justify-between rounded-xl border border-white/[0.06] bg-white/[0.03] px-3.5 py-2.5 text-xs transition hover:border-cyan-400/30 hover:bg-white/[0.06]"
-              >
-                <span className="truncate font-medium text-slate-200">{item.label}</span>
-                {item.ok ? (
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-                ) : (
-                  <XCircle className="h-4 w-4 shrink-0 text-amber-300" />
-                )}
-              </Link>
-            ))}
+          <GlassCard spotlight className="p-4">
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {checklist.map((item) => (
+                <Link
+                  key={item.label}
+                  to={item.to}
+                  className="flex items-center justify-between rounded-xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-2.5 text-xs transition hover:border-white/25 hover:bg-white/[0.07]"
+                >
+                  <span className="truncate font-medium text-zinc-200">{item.label}</span>
+                  {item.ok ? (
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                  ) : (
+                    <XCircle className="h-4 w-4 shrink-0 text-amber-400" />
+                  )}
+                </Link>
+              ))}
+            </div>
           </GlassCard>
 
           {runningSessions.length > 0 && (
-            <GlassCard className="border-emerald-400/30 bg-emerald-400/[0.07] flex flex-wrap items-center justify-between gap-3 p-4 text-xs">
+            <GlassCard className="border-emerald-400/35 bg-emerald-400/[0.08] flex flex-wrap items-center justify-between gap-3 p-4 text-xs">
               <div className="flex items-center gap-2 font-semibold text-emerald-200">
-                <Wrench className="h-4 w-4" />
+                <StatusPulse active color="emerald" />
                 {runningSessions.length} active Minecraft instance(s) running
               </div>
               <div className="flex gap-2">
@@ -422,11 +497,10 @@ export function PlayPage() {
         </div>
       </div>
 
-      {/* Live Game Console */}
-      <GlassCard>
+      <GlassCard spotlight>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
-            <Terminal className="h-4 w-4 text-cyan-300" />
+          <div className="flex items-center gap-2 text-sm font-semibold text-white">
+            <Terminal className="h-4 w-4 text-[var(--accent-primary)]" />
             Live Game Console ({filteredLogs.length})
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -436,19 +510,15 @@ export function PlayPage() {
               placeholder="Filter logs..."
               className="input-glass w-44 py-1.5 text-xs"
             />
-            <div className="flex rounded-lg border border-white/10 bg-white/[0.04] p-0.5 text-[11px]">
-              {(['all', 'errors'] as const).map((f) => (
-                <button
-                  key={f}
-                  onClick={() => setLogFilter(f)}
-                  className={`rounded-md px-2.5 py-1 capitalize ${
-                    logFilter === f ? 'bg-cyan-400/20 text-cyan-200' : 'text-slate-400'
-                  }`}
-                >
-                  {f}
-                </button>
-              ))}
-            </div>
+            <GlassTabs
+              layoutId="play-log-filter"
+              value={logFilter}
+              onChange={setLogFilter}
+              tabs={[
+                { id: 'all', label: 'All' },
+                { id: 'errors', label: 'Errors' },
+              ]}
+            />
             <button
               onClick={() => {
                 const text = filteredLogs.map((l) => l.line).join('\n');
@@ -456,31 +526,39 @@ export function PlayPage() {
                 pushToast({ kind: 'info', title: 'Logs copied' });
               }}
               className="btn-secondary py-1.5 text-xs"
+              aria-label="Copy logs"
             >
               <Copy className="h-3.5 w-3.5" />
             </button>
-            <button onClick={clearGameLogs} className="btn-secondary py-1.5 text-xs">
+            <button onClick={clearGameLogs} className="btn-secondary py-1.5 text-xs" aria-label="Clear logs">
               <Trash2 className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
-        <div className="h-56 overflow-y-auto rounded-xl border border-white/[0.06] bg-obsidian-950/85 p-3 font-mono text-[11px] leading-relaxed text-slate-300">
+        <div className="h-44 overflow-y-auto rounded-xl border border-white/[0.08] bg-black/50 p-3 font-mono text-[11px] leading-relaxed text-zinc-300">
           {filteredLogs.length === 0 ? (
-            <span className="text-slate-500">
+            <span className="text-zinc-500">
               Minecraft stdout/stderr logs live stream honge jab koi profile launch hoga.
             </span>
           ) : (
             filteredLogs.map((l, idx) => (
-              <div
-                key={idx}
-                className={l.stream === 'stderr' ? 'text-rose-300' : 'text-slate-300'}
-              >
+              <div key={idx} className={l.stream === 'stderr' ? 'text-rose-300' : 'text-zinc-300'}>
                 {l.line}
               </div>
             ))
           )}
         </div>
       </GlassCard>
+
+      <FloatingSubDock
+        layoutId="play-hub-dock"
+        items={[
+          { id: 'overview', label: 'Overview', icon: Home, to: '/home' },
+          { id: 'cockpit', label: 'Play Cockpit', icon: Play, to: '/play', active: true },
+          { id: 'perf', label: 'Performance', icon: Gauge, to: '/performance' },
+          { id: 'downloads', label: 'Downloads', icon: Download, to: '/downloads' },
+        ]}
+      />
     </div>
   );
 }

@@ -1,9 +1,8 @@
-import { useEffect, useState } from 'react';
-import { open } from '@tauri-apps/plugin-dialog';
-import { FileUp, Palette, ToggleLeft, ToggleRight, Trash2 } from 'lucide-react';
-import { EmptyState, GlassCard, PageHeader } from '@/components/ui/GlassPrimitives';
+import { useCallback, useEffect, useState } from 'react';
+import { Activity, FileUp, Palette, Puzzle, Sun, ToggleLeft, ToggleRight, Trash2 } from 'lucide-react';
+import { EmptyState, FloatingSubDock, GlassCard, PageHeader } from '@/components/ui/GlassPrimitives';
 import { useLauncherStore } from '@/store/useLauncherStore';
-import { api, extractErrorMessage, isTauriRuntime } from '@/lib/api';
+import { api, extractErrorMessage, isTauriRuntime, pickFile } from '@/lib/api';
 import type { ResourcePackItem } from '@/types';
 
 export function ResourcePacksPage() {
@@ -13,22 +12,23 @@ export function ResourcePacksPage() {
   const pushToast = useLauncherStore((s) => s.pushToast);
 
   const active = profiles.find((p) => p.id === selectedProfileId) ?? profiles[0] ?? null;
+  const activeId = active?.id;
   const [packs, setPacks] = useState<ResourcePackItem[]>([]);
 
-  async function refresh() {
-    if (!active || !isTauriRuntime()) return;
-    setPacks(await api.listResourcePacks(active.id).catch(() => []));
-  }
+  const refresh = useCallback(async () => {
+    if (!activeId || !isTauriRuntime()) return;
+    setPacks(await api.listResourcePacks(activeId).catch(() => []));
+  }, [activeId]);
 
   useEffect(() => {
     void refresh();
-  }, [active?.id]);
+  }, [refresh]);
 
   async function handleImport() {
     if (!active) return;
-    const picked = await open({ filters: [{ name: 'Resource Pack', extensions: ['zip'] }] });
-    if (!picked || typeof picked !== 'string') return;
     try {
+      const picked = await pickFile({ filters: [{ name: 'Resource Pack', extensions: ['zip'] }] });
+      if (!picked) return;
       await api.importResourcePack(active.id, picked);
       await refresh();
       pushToast({ kind: 'success', title: 'Resource pack imported' });
@@ -51,7 +51,7 @@ export function ResourcePacksPage() {
                 className="input-glass w-auto py-2 text-xs"
               >
                 {profiles.map((p) => (
-                  <option key={p.id} value={p.id} className="bg-obsidian-900">
+                  <option key={p.id} value={p.id} className="bg-zinc-950">
                     {p.name} ({p.minecraft_version})
                   </option>
                 ))}
@@ -87,7 +87,7 @@ export function ResourcePacksPage() {
               )}
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex items-center gap-2">
-                  <h3 className="truncate font-display text-sm font-semibold text-slate-100">
+                  <h3 className="truncate font-display text-sm font-semibold text-zinc-100">
                     {pack.name}
                   </h3>
                   <span
@@ -100,16 +100,20 @@ export function ResourcePacksPage() {
                     {pack.compatible ? 'Compatible' : 'Version mismatch'}
                   </span>
                 </div>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-zinc-400">
                   Supports: {pack.supported_versions}
                   {pack.pack_format ? ` (format ${pack.pack_format})` : ''}
                 </p>
-                {pack.description && <p className="line-clamp-2 text-xs text-slate-300">{pack.description}</p>}
+                {pack.description && <p className="line-clamp-2 text-xs text-zinc-300">{pack.description}</p>}
                 <div className="flex gap-2 pt-2">
                   <button
                     onClick={async () => {
-                      await api.toggleResourcePack(pack.id, !pack.enabled);
-                      await refresh();
+                      try {
+                        await api.toggleResourcePack(pack.id, !pack.enabled);
+                        await refresh();
+                      } catch (err) {
+                        pushToast({ kind: 'error', title: 'Toggle failed', message: extractErrorMessage(err) });
+                      }
                     }}
                     className="btn-secondary py-1 text-xs"
                   >
@@ -125,8 +129,13 @@ export function ResourcePacksPage() {
                   </button>
                   <button
                     onClick={async () => {
-                      await api.removeResourcePack(pack.id);
-                      await refresh();
+                      try {
+                        await api.removeResourcePack(pack.id);
+                        await refresh();
+                        pushToast({ kind: 'info', title: `Removed ${pack.name}` });
+                      } catch (err) {
+                        pushToast({ kind: 'error', title: 'Remove failed', message: extractErrorMessage(err) });
+                      }
                     }}
                     className="btn-danger py-1 text-xs"
                   >
@@ -138,6 +147,16 @@ export function ResourcePacksPage() {
           ))}
         </div>
       )}
+
+      <FloatingSubDock
+        layoutId="explore-sub-dock"
+        items={[
+          { id: 'mods', label: 'Mods', icon: Puzzle, to: '/mods' },
+          { id: 'packs', label: 'Resource Packs', icon: Palette, to: '/resource-packs', active: true },
+          { id: 'shaders', label: 'Shaders', icon: Sun, to: '/shaders' },
+          { id: 'modpacks', label: 'Modpacks', icon: Activity, to: '/modpacks' },
+        ]}
+      />
     </div>
   );
 }

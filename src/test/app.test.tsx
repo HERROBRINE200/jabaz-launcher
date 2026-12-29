@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { App } from '@/App';
+import { ALL_NAV_ITEMS } from '@/components/layout/Sidebar';
 import { formatBytes, formatCompactNumber, formatDuration } from '@/lib/format';
 
 describe('JABAZ Launcher UI & Formatters', () => {
@@ -13,34 +14,18 @@ describe('JABAZ Launcher UI & Formatters', () => {
     expect(formatCompactNumber(4200)).toBe('4.2K');
   });
 
-  it('renders JABAZ Launcher shell, all 17 navigation routes, and honest empty states', async () => {
+  it('renders JABAZ Client icon rail, floating sub-dock, all 17 route definitions, and honest empty states', async () => {
     render(<App />);
     const nav = within(screen.getByRole('navigation', { name: 'Primary Navigation' }));
-    for (const label of [
-      'Home',
-      'Play',
-      'Installations',
-      'Versions',
-      'Mods',
-      'Modpacks',
-      'Resource Packs',
-      'Shaders',
-      'Performance Lab',
-      'PvP Client',
-      'Cosmetics',
-      'Servers',
-      'Media Center',
-      'Downloads',
-      'Accounts',
-      'Settings',
-      'About',
-    ]) {
+    for (const label of ['PLAY', 'PROFILES', 'EXPLORE', 'PVP HUD', 'LOOKS', 'SERVERS', 'ACCOUNTS', 'SETTINGS']) {
       expect(nav.getByRole('link', { name: label })).toBeInTheDocument();
     }
+    expect(ALL_NAV_ITEMS).toHaveLength(17);
+
     await waitFor(
       () => {
         expect(screen.getByRole('button', { name: /PLAY/i })).toBeInTheDocument();
-        expect(screen.getAllByText(/JABAZ Launcher/i).length).toBeGreaterThan(0);
+        expect(screen.getAllByText(/JABAZ/i).length).toBeGreaterThan(0);
       },
       { timeout: 5000 }
     );

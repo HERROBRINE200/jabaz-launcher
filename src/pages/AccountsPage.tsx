@@ -7,14 +7,15 @@ import {
   KeyRound,
   LogOut,
   RefreshCw,
+  Settings,
   Shield,
+  User,
   UserPlus,
   X,
 } from 'lucide-react';
-import { openUrl } from '@tauri-apps/plugin-opener';
-import { EmptyState, GlassCard, Modal, PageHeader } from '@/components/ui/GlassPrimitives';
+import { EmptyState, FloatingSubDock, GlassCard, Modal, PageHeader } from '@/components/ui/GlassPrimitives';
 import { useLauncherStore } from '@/store/useLauncherStore';
-import { api, extractErrorMessage, isTauriRuntime } from '@/lib/api';
+import { api, extractErrorMessage, isTauriRuntime, openExternalUrl } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import type { DeviceCodeChallenge } from '@/types';
 
@@ -127,18 +128,18 @@ export function AccountsPage() {
           <div className="flex items-center gap-2.5">
             <KeyRound className={`h-5 w-5 ${hasClientId ? 'text-emerald-400' : 'text-amber-300'}`} />
             <div>
-              <h2 className="font-display text-sm font-semibold text-slate-100">
+              <h2 className="font-display text-sm font-semibold text-zinc-100">
                 {hasClientId
                   ? 'Microsoft Entra Client ID Configured ✓'
                   : 'Step 1: Microsoft Entra (Azure AD) Client ID Set Karo'}
               </h2>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-zinc-400">
                 Login fail hone ka sabse common reason missing ya galat configured Client ID hai.
               </p>
             </div>
           </div>
           <button
-            onClick={() => void openUrl('https://entra.microsoft.com/').catch(() => {})}
+            onClick={() => void openExternalUrl('https://entra.microsoft.com/').catch(() => {})}
             className="btn-secondary py-1.5 text-xs"
           >
             <ExternalLink className="h-3.5 w-3.5" /> Open Entra Portal
@@ -146,14 +147,14 @@ export function AccountsPage() {
         </div>
 
         {!hasClientId && (
-          <ol className="grid gap-2 md:grid-cols-3 text-xs text-slate-300">
-            <li className="rounded-xl border border-white/[0.06] bg-obsidian-950/50 p-3">
+          <ol className="grid gap-2 md:grid-cols-3 text-xs text-zinc-300">
+            <li className="rounded-xl border border-white/[0.06] bg-black/50 p-3">
               <strong className="text-cyan-300">1. App register karo:</strong> Entra Portal → <em>App registrations → New registration</em> → <strong>Personal Microsoft accounts only</strong>.
             </li>
-            <li className="rounded-xl border border-white/[0.06] bg-obsidian-950/50 p-3">
+            <li className="rounded-xl border border-white/[0.06] bg-black/50 p-3">
               <strong className="text-cyan-300">2. Public client ON karo:</strong> Authentication → Advanced settings → <strong>Allow public client flows = Yes</strong> → Save.
             </li>
-            <li className="rounded-xl border border-white/[0.06] bg-obsidian-950/50 p-3">
+            <li className="rounded-xl border border-white/[0.06] bg-black/50 p-3">
               <strong className="text-cyan-300">3. GUID paste karo:</strong> Overview se <strong>Application (client) ID</strong> copy karke neeche save karo.
             </li>
           </ol>
@@ -184,13 +185,13 @@ export function AccountsPage() {
 
       {/* Honest policy / security note */}
       <div className="grid gap-4 md:grid-cols-2">
-        <GlassCard className="flex items-start gap-3 border-cyan-400/20 p-4 text-xs text-slate-300">
+        <GlassCard className="flex items-start gap-3 border-cyan-400/20 p-4 text-xs text-zinc-300">
           <Shield className="mt-0.5 h-4 w-4 shrink-0 text-cyan-300" />
           <span>
             JABAZ Launcher password kabhi store nahi karta aur tokens JavaScript ko expose nahi karta. Har login official <code className="font-mono text-cyan-200">entitlements/mcstore</code> ownership check verify karta hai.
           </span>
         </GlassCard>
-        <GlassCard className="flex items-start gap-3 border-white/10 p-4 text-xs text-slate-300">
+        <GlassCard className="flex items-start gap-3 border-white/10 p-4 text-xs text-zinc-300">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-violet-300" />
           <span>
             <strong>Important:</strong> Cracked / offline IGN login bypass ownership check todta hai, isliye vo supported nahi hai. Lekin aap <strong>Play</strong> aur <strong>Cosmetics</strong> mein bina login kiye apna custom <strong>3D Skin & Cape preview</strong> customize kar sakte ho.
@@ -213,19 +214,19 @@ export function AccountsPage() {
                 <img
                   src={`https://mc-heads.net/avatar/${encodeURIComponent(acc.username)}/48`}
                   alt={acc.username}
-                  className="h-12 w-12 shrink-0 rounded-xl border border-white/15 bg-obsidian-950 object-cover"
+                  className="h-12 w-12 shrink-0 rounded-xl border border-white/15 bg-black object-cover"
                 />
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <h3 className="truncate font-display text-base font-semibold text-slate-50">
+                    <h3 className="truncate font-display text-base font-semibold text-white">
                       {acc.username}
                     </h3>
                     {acc.entitlement_verified && (
                       <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
                     )}
                   </div>
-                  <p className="truncate font-mono text-[11px] text-slate-500">{acc.uuid}</p>
-                  <p className="mt-0.5 text-[11px] text-slate-400">
+                  <p className="truncate font-mono text-[11px] text-white0">{acc.uuid}</p>
+                  <p className="mt-0.5 text-[11px] text-zinc-400">
                     {acc.session_expired
                       ? 'Session expired — refresh dabao'
                       : `Valid until ${formatDate(acc.expires_at)}`}
@@ -236,8 +237,12 @@ export function AccountsPage() {
                 {!acc.is_active && (
                   <button
                     onClick={async () => {
-                      await api.setActiveAccount(acc.id);
-                      await refreshAccounts();
+                      try {
+                        await api.setActiveAccount(acc.id);
+                        await refreshAccounts();
+                      } catch (err) {
+                        pushToast({ kind: 'error', title: 'Switch failed', message: extractErrorMessage(err) });
+                      }
                     }}
                     className="btn-secondary py-1.5 text-xs"
                   >
@@ -261,9 +266,13 @@ export function AccountsPage() {
                 </button>
                 <button
                   onClick={async () => {
-                    await api.logoutAccount(acc.id);
-                    await refreshAccounts();
-                    pushToast({ kind: 'info', title: `${acc.username} sign out ho gaya` });
+                    try {
+                      await api.logoutAccount(acc.id);
+                      await refreshAccounts();
+                      pushToast({ kind: 'info', title: `${acc.username} sign out ho gaya` });
+                    } catch (err) {
+                      pushToast({ kind: 'error', title: 'Sign out failed', message: extractErrorMessage(err) });
+                    }
                   }}
                   className="btn-danger p-2"
                   aria-label="Log out"
@@ -286,7 +295,7 @@ export function AccountsPage() {
       >
         {challenge && (
           <div className="space-y-4 text-center">
-            <p className="text-xs text-slate-300">{challenge.message}</p>
+            <p className="text-xs text-zinc-300">{challenge.message}</p>
             <div className="flex items-center justify-center gap-2">
               <div className="rounded-2xl border border-cyan-400/35 bg-cyan-400/10 px-6 py-4 font-mono text-2xl font-bold tracking-[0.22em] text-cyan-200 select-all">
                 {challenge.user_code}
@@ -303,7 +312,7 @@ export function AccountsPage() {
               </button>
             </div>
             <button
-              onClick={() => void openUrl(challenge.verification_uri).catch(() => {})}
+              onClick={() => void openExternalUrl(challenge.verification_uri).catch(() => {})}
               className="btn-primary w-full"
             >
               <ExternalLink className="h-4 w-4" />
@@ -312,12 +321,21 @@ export function AccountsPage() {
             <button onClick={() => void cancelLogin()} className="btn-danger w-full text-xs">
               <X className="h-3.5 w-3.5" /> Cancel Login
             </button>
-            <p className="text-[11px] text-slate-500">
+            <p className="text-[11px] text-zinc-500">
               Confirmation milte hi Xbox Live → XSTS → Ownership → Profile automatically complete hoga.
             </p>
           </div>
         )}
       </Modal>
+
+      <FloatingSubDock
+        layoutId="system-sub-dock"
+        items={[
+          { id: 'settings', label: 'Settings', icon: Settings, to: '/settings' },
+          { id: 'accounts', label: 'Accounts', icon: User, to: '/accounts', active: true },
+          { id: 'about', label: 'About', icon: Info, to: '/about' },
+        ]}
+      />
     </div>
   );
 }

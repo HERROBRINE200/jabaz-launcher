@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Download, Plus, RefreshCw, Search } from 'lucide-react';
-import { GlassCard, Modal, PageHeader, Skeleton } from '@/components/ui/GlassPrimitives';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Box, CheckCircle2, Download, Layers, Plus, RefreshCw, Search } from 'lucide-react';
+import { FloatingSubDock, GlassCard, GlassTabs, Modal, PageHeader, Skeleton } from '@/components/ui/GlassPrimitives';
 import { useLauncherStore } from '@/store/useLauncherStore';
 import { api, extractErrorMessage, isTauriRuntime } from '@/lib/api';
 import { formatDate } from '@/lib/format';
@@ -25,7 +25,7 @@ export function VersionsPage() {
   const [profileName, setProfileName] = useState('');
   const [installing, setInstalling] = useState(false);
 
-  async function loadManifest(force: boolean) {
+  const loadManifest = useCallback(async (force: boolean) => {
     if (!isTauriRuntime()) return;
     setLoading(true);
     try {
@@ -36,11 +36,11 @@ export function VersionsPage() {
     } finally {
       setLoading(false);
     }
-  }
+  }, [pushToast]);
 
   useEffect(() => {
     void loadManifest(false);
-  }, []);
+  }, [loadManifest]);
 
   useEffect(() => {
     if (!selected || !isTauriRuntime() || loader === 'vanilla') {
@@ -114,7 +114,7 @@ export function VersionsPage() {
 
       <GlassCard className="flex flex-wrap items-center gap-3 p-4">
         <div className="relative flex-1 min-w-[220px]">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white0" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -122,21 +122,16 @@ export function VersionsPage() {
             className="input-glass pl-9"
           />
         </div>
-        <div className="flex rounded-xl border border-white/10 bg-white/[0.04] p-1">
-          {(['release', 'snapshot', 'all'] as const).map((t) => (
-            <button
-              key={t}
-              onClick={() => setTypeFilter(t)}
-              className={`rounded-lg px-3.5 py-1.5 text-xs font-medium capitalize transition ${
-                typeFilter === t
-                  ? 'bg-cyan-400/20 text-cyan-200'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
+        <GlassTabs
+          layoutId="versions-type-tabs"
+          value={typeFilter}
+          onChange={setTypeFilter}
+          tabs={[
+            { id: 'release', label: 'Release' },
+            { id: 'snapshot', label: 'Snapshot' },
+            { id: 'all', label: 'All' },
+          ]}
+        />
       </GlassCard>
 
       {loading && versions.length === 0 ? (
@@ -146,7 +141,7 @@ export function VersionsPage() {
           ))}
         </div>
       ) : filtered.length === 0 ? (
-        <GlassCard className="py-10 text-center text-sm text-slate-400">
+        <GlassCard className="py-10 text-center text-sm text-zinc-400">
           {isTauriRuntime()
             ? 'No matching versions found. Click Refresh Manifest to fetch official Mojang releases.'
             : 'Connect to the Tauri desktop backend to browse the live Mojang version manifest.'}
@@ -157,10 +152,10 @@ export function VersionsPage() {
             <GlassCard key={v.id} interactive className="flex items-center justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="font-display text-base font-bold text-slate-100">{v.id}</span>
+                  <span className="font-display text-base font-bold text-zinc-100">{v.id}</span>
                   <span className="badge-glass py-0.5 text-[10px] uppercase">{v.type}</span>
                 </div>
-                <p className="mt-1 text-xs text-slate-400">{formatDate(v.releaseTime)}</p>
+                <p className="mt-1 text-xs text-zinc-400">{formatDate(v.releaseTime)}</p>
                 {v.installed && (
                   <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-emerald-300">
                     <CheckCircle2 className="h-3 w-3" /> Installed
@@ -191,7 +186,7 @@ export function VersionsPage() {
         {selected && (
           <div className="space-y-4">
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-slate-300">Profile Name</label>
+              <label className="mb-1.5 block text-xs font-medium text-zinc-300">Profile Name</label>
               <input
                 value={profileName}
                 onChange={(e) => setProfileName(e.target.value)}
@@ -200,7 +195,7 @@ export function VersionsPage() {
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-slate-300">Mod Loader</label>
+              <label className="mb-1.5 block text-xs font-medium text-zinc-300">Mod Loader</label>
               <div className="grid grid-cols-5 gap-2">
                 {LOADERS.map((l) => (
                   <button
@@ -210,7 +205,7 @@ export function VersionsPage() {
                     className={`rounded-xl border py-2 text-xs font-medium capitalize transition ${
                       loader === l
                         ? 'border-cyan-400/50 bg-cyan-400/15 text-cyan-200'
-                        : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-slate-100'
+                        : 'border-white/10 bg-white/[0.03] text-zinc-400 hover:text-zinc-100'
                     }`}
                   >
                     {l}
@@ -221,7 +216,7 @@ export function VersionsPage() {
 
             {loader !== 'vanilla' && (
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                <label className="mb-1.5 block text-xs font-medium text-zinc-300">
                   {loader.toUpperCase()} Loader Version
                 </label>
                 <select
@@ -230,12 +225,12 @@ export function VersionsPage() {
                   className="input-glass"
                 >
                   {loaderVersions.length === 0 ? (
-                    <option value="" className="bg-obsidian-900">
+                    <option value="" className="bg-zinc-950">
                       Auto-resolve latest compatible (or none published yet)
                     </option>
                   ) : (
                     loaderVersions.map((lv) => (
-                      <option key={lv.version} value={lv.version} className="bg-obsidian-900">
+                      <option key={lv.version} value={lv.version} className="bg-zinc-950">
                         {lv.version} {lv.stable ? '(stable)' : '(beta)'}
                       </option>
                     ))
@@ -264,6 +259,14 @@ export function VersionsPage() {
           </div>
         )}
       </Modal>
+
+      <FloatingSubDock
+        layoutId="profiles-sub-dock"
+        items={[
+          { id: 'installations', label: 'Installations & Java', icon: Layers, to: '/installations' },
+          { id: 'versions', label: 'Version Manager', icon: Box, to: '/versions', active: true },
+        ]}
+      />
     </div>
   );
 }

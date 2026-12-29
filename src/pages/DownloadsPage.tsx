@@ -1,5 +1,5 @@
-import { Download, Pause, Play, RefreshCw, Trash2, X } from 'lucide-react';
-import { EmptyState, GlassCard, PageHeader } from '@/components/ui/GlassPrimitives';
+import { Download, Gauge, Home, Pause, Play, RefreshCw, Trash2, X } from 'lucide-react';
+import { EmptyState, FloatingSubDock, GlassCard, PageHeader } from '@/components/ui/GlassPrimitives';
 import { useLauncherStore } from '@/store/useLauncherStore';
 import { api, extractErrorMessage } from '@/lib/api';
 import { formatBytes, formatDuration, formatSpeed } from '@/lib/format';
@@ -41,7 +41,7 @@ export function DownloadsPage() {
             </span>
             <span className="font-mono font-bold text-cyan-300">{installBanner.percent}%</span>
           </div>
-          <p className="text-xs text-slate-300">{installBanner.detail}</p>
+          <p className="text-xs text-zinc-300">{installBanner.detail}</p>
           <div className="h-2 overflow-hidden rounded-full bg-white/10">
             <div
               className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-violet-500 transition-all"
@@ -70,8 +70,8 @@ export function DownloadsPage() {
               <GlassCard key={d.id} className="space-y-2.5 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-slate-100">{d.label}</p>
-                    <p className="text-[11px] text-slate-400">
+                    <p className="truncate text-sm font-semibold text-zinc-100">{d.label}</p>
+                    <p className="text-[11px] text-zinc-400">
                       <span className="uppercase font-medium text-cyan-300">{d.status}</span>
                       {' • '}
                       {formatBytes(d.bytes_downloaded)}
@@ -85,14 +85,28 @@ export function DownloadsPage() {
                     {d.status === 'downloading' && (
                       <>
                         <button
-                          onClick={() => void api.pauseDownload(d.id).then(refreshDownloads)}
+                          onClick={async () => {
+                            try {
+                              await api.pauseDownload(d.id);
+                              await refreshDownloads();
+                            } catch (err) {
+                              pushToast({ kind: 'error', title: 'Pause failed', message: extractErrorMessage(err) });
+                            }
+                          }}
                           className="btn-secondary p-1.5"
                           aria-label="Pause download"
                         >
                           <Pause className="h-3.5 w-3.5" />
                         </button>
                         <button
-                          onClick={() => void api.cancelDownload(d.id).then(refreshDownloads)}
+                          onClick={async () => {
+                            try {
+                              await api.cancelDownload(d.id);
+                              await refreshDownloads();
+                            } catch (err) {
+                              pushToast({ kind: 'error', title: 'Cancel failed', message: extractErrorMessage(err) });
+                            }
+                          }}
                           className="btn-danger p-1.5"
                           aria-label="Cancel download"
                         >
@@ -138,6 +152,16 @@ export function DownloadsPage() {
           })}
         </div>
       )}
+
+      <FloatingSubDock
+        layoutId="play-hub-dock"
+        items={[
+          { id: 'overview', label: 'Overview', icon: Home, to: '/home' },
+          { id: 'cockpit', label: 'Play Cockpit', icon: Play, to: '/play' },
+          { id: 'perf', label: 'Performance', icon: Gauge, to: '/performance' },
+          { id: 'downloads', label: 'Downloads', icon: Download, to: '/downloads', active: true },
+        ]}
+      />
     </div>
   );
 }
