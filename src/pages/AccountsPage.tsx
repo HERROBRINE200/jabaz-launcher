@@ -108,24 +108,24 @@ export function AccountsPage() {
   const [offlineName, setOfflineName] = useState('');
   const [creatingOffline, setCreatingOffline] = useState(false);
 
-  async function handleCreateOffline(e: React.FormEvent) {
+  async function handleCreateCracked(e: React.FormEvent) {
     e.preventDefault();
     if (!offlineName.trim()) return;
     setCreatingOffline(true);
     setLastError(null);
     try {
-      const acc = await api.createOfflineAccount(offlineName.trim());
+      const acc = await api.loginCracked(offlineName.trim());
       await refreshAccounts();
       setOfflineName('');
       pushToast({
         kind: 'success',
-        title: `${acc.username} ready!`,
-        message: 'Ab aap Play daba kar Minecraft launch kar sakte ho.',
+        title: `${acc.username} logged in (Cracked)!`,
+        message: 'Singleplayer, LAN & Cracked servers ke liye ready.',
       });
     } catch (err) {
       const msg = extractErrorMessage(err);
       setLastError(msg);
-      pushToast({ kind: 'error', title: 'Offline account error', message: msg });
+      pushToast({ kind: 'error', title: 'Cracked login error', message: msg });
     } finally {
       setCreatingOffline(false);
     }
@@ -134,40 +134,56 @@ export function AccountsPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Accounts & Player Profiles"
-        subtitle="Play immediately with a Local Player (Singleplayer/LAN) or sign in with your official Microsoft account for online servers."
+        title="Accounts & Login"
+        subtitle="Use Cracked Login (instant username for Singleplayer, LAN & Cracked servers) or Microsoft Login (official online servers)."
         actions={
-          <button
-            onClick={() => void startLogin()}
-            disabled={signingIn}
-            className="btn-primary text-xs px-5 py-2.5"
-          >
-            <UserPlus className="h-4 w-4" />
-            {signingIn ? 'Microsoft verification chal raha hai...' : 'Sign in with Microsoft'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => document.getElementById('cracked-login-input')?.focus()}
+              className="btn-secondary text-xs px-4 py-2.5"
+            >
+              <User className="h-4 w-4 text-[var(--accent-primary)]" />
+              Cracked Login
+            </button>
+            <button
+              onClick={() => void startLogin()}
+              disabled={signingIn}
+              className="btn-primary text-xs px-5 py-2.5"
+            >
+              <UserPlus className="h-4 w-4" />
+              {signingIn ? 'Microsoft verification chal raha hai...' : 'Microsoft Login'}
+            </button>
+          </div>
         }
       />
 
-      {/* Quick Local / Offline Player Card (Instant Play) */}
+      {/* Quick Cracked Login Card (Instant Play) */}
       <GlassCard elevated className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <User className="h-5 w-5 text-[var(--accent-primary)]" />
             <div>
-              <h2 className="font-display text-sm font-semibold text-white">
-                Instant Local Player (Offline / Singleplayer &amp; LAN)
-              </h2>
+              <div className="flex items-center gap-2">
+                <h2 className="font-display text-sm font-semibold text-white">
+                  Cracked Login (Offline / Cracked Servers &amp; Singleplayer)
+                </h2>
+                <span className="rounded-full border border-amber-400/35 bg-amber-400/15 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-200">
+                  No Password / No Client ID
+                </span>
+              </div>
               <p className="text-xs text-zinc-400">
-                Bina Azure Client ID ke apna player name banao aur turant Play karo.
+                Sirf apna Minecraft username daalo aur turant Cracked login karke Play karo.
               </p>
             </div>
           </div>
         </div>
-        <form onSubmit={handleCreateOffline} className="flex flex-wrap gap-2">
+        <form onSubmit={handleCreateCracked} className="flex flex-wrap gap-2">
           <input
+            id="cracked-login-input"
             value={offlineName}
             onChange={(e) => setOfflineName(e.target.value)}
-            placeholder="Enter player name (e.g. Steve, JabazPro)..."
+            placeholder="Enter Cracked username (e.g. Steve, JabazPro)..."
             maxLength={16}
             className="input-glass flex-1 min-w-[220px] text-xs"
           />
@@ -177,7 +193,7 @@ export function AccountsPage() {
             className="btn-primary text-xs"
           >
             <UserPlus className="h-3.5 w-3.5" />
-            {creatingOffline ? 'Adding...' : 'Add Local Player'}
+            {creatingOffline ? 'Logging in...' : 'Login (Cracked)'}
           </button>
         </form>
       </GlassCard>
@@ -191,7 +207,7 @@ export function AccountsPage() {
               <h2 className="font-display text-sm font-semibold text-zinc-100">
                 {hasClientId
                   ? 'Microsoft Entra Client ID Configured ✓'
-                  : 'Optional: Microsoft Entra (Azure AD) Client ID for Online Servers'}
+                  : 'Microsoft Login Setup (Azure Entra Client ID for Premium Servers)'}
               </h2>
               <p className="text-xs text-zinc-400">
                 Official Microsoft sign-in ke liye apna Azure Entra Client ID GUID paste karein.
@@ -254,7 +270,7 @@ export function AccountsPage() {
         <GlassCard className="flex items-start gap-3 border-white/10 p-4 text-xs text-zinc-300">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
           <span>
-            <strong>Local Player Mode:</strong> Singleplayer aur LAN worlds ke liye instant local profile use kar sakte ho. Official premium multiplayer servers ke liye Microsoft Sign-In required hota hai.
+            <strong>Cracked Login Mode:</strong> Singleplayer, LAN worlds, aur cracked multiplayer servers ke liye instant username login. Official premium online servers ke liye Microsoft Login required hota hai.
           </span>
         </GlassCard>
       </div>
@@ -263,85 +279,101 @@ export function AccountsPage() {
       {accounts.length === 0 ? (
         <EmptyState
           icon={<UserPlus className="h-5 w-5" />}
-          title="Koi player account added nahi hai"
-          description="Upar Local Player naam add karo ya official Microsoft account se sign in karo."
+          title="Koi account logged in nahi hai"
+          description="Upar Cracked Login se username daalo ya Microsoft Login use karo."
         />
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
-          {accounts.map((acc) => (
-            <GlassCard key={acc.id} elevated={acc.is_active} className="flex items-center justify-between gap-4">
-              <div className="flex items-center gap-3.5 min-w-0">
-                <img
-                  src={`https://mc-heads.net/avatar/${encodeURIComponent(acc.username)}/48`}
-                  alt={acc.username}
-                  className="h-12 w-12 shrink-0 rounded-xl border border-white/15 bg-black object-cover"
-                />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h3 className="truncate font-display text-base font-semibold text-white">
-                      {acc.username}
-                    </h3>
-                    {acc.entitlement_verified && (
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-                    )}
+          {accounts.map((acc) => {
+            const isMicrosoft = acc.account_type === 'microsoft' || acc.entitlement_verified;
+            return (
+              <GlassCard key={acc.id} elevated={acc.is_active} className="flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <img
+                    src={`https://mc-heads.net/avatar/${encodeURIComponent(acc.username)}/48`}
+                    alt={acc.username}
+                    className="h-12 w-12 shrink-0 rounded-xl border border-white/15 bg-black object-cover"
+                  />
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="truncate font-display text-base font-semibold text-white">
+                        {acc.username}
+                      </h3>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                          isMicrosoft
+                            ? 'border border-emerald-400/35 bg-emerald-400/15 text-emerald-300'
+                            : 'border border-amber-400/35 bg-amber-400/15 text-amber-200'
+                        }`}
+                      >
+                        {isMicrosoft ? 'Microsoft' : 'Cracked'}
+                      </span>
+                      {acc.entitlement_verified && (
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                      )}
+                    </div>
+                    <p className="truncate font-mono text-[11px] text-zinc-500">{acc.uuid}</p>
+                    <p className="mt-0.5 text-[11px] text-zinc-400">
+                      {!isMicrosoft
+                        ? 'Cracked Account • No expiry (Offline & Cracked Servers)'
+                        : acc.session_expired
+                          ? 'Session expired — refresh dabao'
+                          : `Valid until ${formatDate(acc.expires_at)}`}
+                    </p>
                   </div>
-                  <p className="truncate font-mono text-[11px] text-zinc-500">{acc.uuid}</p>
-                  <p className="mt-0.5 text-[11px] text-zinc-400">
-                    {acc.session_expired
-                      ? 'Session expired — refresh dabao'
-                      : `Valid until ${formatDate(acc.expires_at)}`}
-                  </p>
                 </div>
-              </div>
-              <div className="flex items-center gap-2">
-                {!acc.is_active && (
+                <div className="flex items-center gap-2">
+                  {!acc.is_active && (
+                    <button
+                      onClick={async () => {
+                        try {
+                          await api.setActiveAccount(acc.id);
+                          await refreshAccounts();
+                        } catch (err) {
+                          pushToast({ kind: 'error', title: 'Switch failed', message: extractErrorMessage(err) });
+                        }
+                      }}
+                      className="btn-secondary py-1.5 text-xs"
+                    >
+                      Use
+                    </button>
+                  )}
+                  {isMicrosoft && (
+                    <button
+                      onClick={async () => {
+                        try {
+                          await api.refreshAccount(acc.id);
+                          await refreshAccounts();
+                          pushToast({ kind: 'success', title: 'Session refresh ho gaya' });
+                        } catch (err) {
+                          pushToast({ kind: 'error', title: 'Refresh fail hua', message: extractErrorMessage(err) });
+                        }
+                      }}
+                      className="btn-secondary p-2"
+                      aria-label="Refresh session"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                   <button
                     onClick={async () => {
                       try {
-                        await api.setActiveAccount(acc.id);
+                        await api.logoutAccount(acc.id);
                         await refreshAccounts();
+                        pushToast({ kind: 'info', title: `${acc.username} logged out` });
                       } catch (err) {
-                        pushToast({ kind: 'error', title: 'Switch failed', message: extractErrorMessage(err) });
+                        pushToast({ kind: 'error', title: 'Log out failed', message: extractErrorMessage(err) });
                       }
                     }}
-                    className="btn-secondary py-1.5 text-xs"
+                    className="btn-danger p-2"
+                    aria-label="Log out"
                   >
-                    Use
+                    <LogOut className="h-3.5 w-3.5" />
                   </button>
-                )}
-                <button
-                  onClick={async () => {
-                    try {
-                      await api.refreshAccount(acc.id);
-                      await refreshAccounts();
-                      pushToast({ kind: 'success', title: 'Session refresh ho gaya' });
-                    } catch (err) {
-                      pushToast({ kind: 'error', title: 'Refresh fail hua', message: extractErrorMessage(err) });
-                    }
-                  }}
-                  className="btn-secondary p-2"
-                  aria-label="Refresh session"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  onClick={async () => {
-                    try {
-                      await api.logoutAccount(acc.id);
-                      await refreshAccounts();
-                      pushToast({ kind: 'info', title: `${acc.username} sign out ho gaya` });
-                    } catch (err) {
-                      pushToast({ kind: 'error', title: 'Sign out failed', message: extractErrorMessage(err) });
-                    }
-                  }}
-                  className="btn-danger p-2"
-                  aria-label="Log out"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </GlassCard>
-          ))}
+                </div>
+              </GlassCard>
+            );
+          })}
         </div>
       )}
 

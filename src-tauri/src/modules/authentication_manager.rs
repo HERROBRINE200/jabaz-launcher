@@ -24,6 +24,7 @@ pub struct AccountSummary {
     pub id: String,
     pub uuid: String,
     pub username: String,
+    pub account_type: String,
     pub skin_url: Option<String>,
     pub cape_url: Option<String>,
     pub is_active: bool,
@@ -192,20 +193,31 @@ impl AuthenticationManager {
             )?;
             let rows = stmt
                 .query_map([], |row| {
+                    let entitlement_verified = row.get::<_, i64>(6)? != 0;
                     let expires_at: Option<String> = row.get(7)?;
-                    let session_expired = expires_at
-                        .as_deref()
-                        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-                        .map(|dt| dt < now)
-                        .unwrap_or(true);
+                    let session_expired = if !entitlement_verified {
+                        false
+                    } else {
+                        expires_at
+                            .as_deref()
+                            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+                            .map(|dt| dt < now)
+                            .unwrap_or(true)
+                    };
+                    let account_type = if entitlement_verified {
+                        "microsoft".to_string()
+                    } else {
+                        "cracked".to_string()
+                    };
                     Ok(AccountSummary {
                         id: row.get(0)?,
                         uuid: row.get(1)?,
                         username: row.get(2)?,
+                        account_type,
                         skin_url: row.get(3)?,
                         cape_url: row.get(4)?,
                         is_active: row.get::<_, i64>(5)? != 0,
-                        entitlement_verified: row.get::<_, i64>(6)? != 0,
+                        entitlement_verified,
                         expires_at,
                         session_expired,
                         created_at: row.get(8)?,
@@ -601,17 +613,19 @@ impl AuthenticationManager {
 
     /// Refreshes the active session using the stored refresh token.
     pub async fn refresh_account(&self, account_id: &str) -> Result<AccountSummary> {
+        let existing = self
+            .list_accounts()?
+            .into_iter()
+            .find(|a| a.id == account_id)
+            .ok_or_else(|| LauncherError::NotFound("Account not found".into()))?;
+        if !existing.entitlement_verified {
+            return Ok(existing);
+        }
+
         let client_id = self.get_client_id().ok_or_else(|| {
             LauncherError::ConfigRequired("Microsoft OAuth Client ID is not configured.".into())
         })?;
-        let uuid: String = self.db.with_conn(|conn| {
-            conn.query_row(
-                "SELECT uuid FROM accounts WHERE id = ?1",
-                params![account_id],
-                |r| r.get(0),
-            )
-            .map_err(|_| LauncherError::NotFound("Account not found".into()))
-        })?;
+        let uuid = existing.uuid;
 
         let raw = self
             .secure_storage
@@ -792,13 +806,16 @@ mod tests {
 
         let offline = auth.create_offline_account("Steve_01").unwrap();
         assert_eq!(offline.username, "Steve_01");
+        assert_eq!(offline.account_type, "cracked");
         assert!(!offline.entitlement_verified);
+        assert!(!offline.session_expired);
         assert_eq!(offline.uuid.len(), 32);
 
         let summary = AccountSummary {
             id: "a1".into(),
             uuid: "u1".into(),
             username: "Steve".into(),
+            account_type: "microsoft".into(),
             skin_url: None,
             cape_url: None,
             is_active: true,

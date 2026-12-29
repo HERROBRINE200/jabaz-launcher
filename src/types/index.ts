@@ -25,6 +25,7 @@ export interface AccountSummary {
   id: string;
   uuid: string;
   username: string;
+  account_type: 'microsoft' | 'cracked' | string;
   skin_url: string | null;
   cape_url: string | null;
   is_active: boolean;

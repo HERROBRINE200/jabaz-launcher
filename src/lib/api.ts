@@ -82,6 +82,8 @@ export const api = {
   logoutAccount: (accountId: string) => call<void>('logout_account', { accountId }),
   createOfflineAccount: (username: string) =>
     call<AccountSummary>('create_offline_account', { username }),
+  loginCracked: (username: string) =>
+    call<AccountSummary>('create_offline_account', { username }),
 
   // Versions & Engine
   fetchVersionManifest: (forceRefresh: boolean) =>

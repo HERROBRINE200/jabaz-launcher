@@ -39,6 +39,7 @@ export function HomePage() {
   const setSelectedSkinPreset = useLauncherStore((s) => s.setSelectedSkinPreset);
   const refreshRunningSessions = useLauncherStore((s) => s.refreshRunningSessions);
   const pushToast = useLauncherStore((s) => s.pushToast);
+  const openLoginModal = useLauncherStore((s) => s.openLoginModal);
 
   const [launching, setLaunching] = useState(false);
   const [latestRelease, setLatestRelease] = useState<string | null>(null);
@@ -181,6 +182,15 @@ export function HomePage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => openLoginModal('cracked')}
+              className="btn-secondary text-xs"
+            >
+              <UserPlus className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+              {activeAccount ? `${activeAccount.username}` : 'Login (Cracked / MS)'}
+            </button>
+
             {profiles.length > 0 ? (
               <select
                 aria-label="Select Minecraft profile"
@@ -223,12 +233,20 @@ export function HomePage() {
             <p className="font-display text-2xl font-bold text-white">{profiles.length}</p>
             <p className="text-[11px] text-zinc-400">Installed Profiles</p>
           </div>
-          <div className="sm:px-4">
+          <button
+            type="button"
+            onClick={() => openLoginModal('cracked')}
+            className="text-left transition hover:opacity-85 sm:px-4"
+          >
             <p className="truncate font-display text-xl font-bold text-white">
-              {activeAccount ? activeAccount.username : 'Guest'}
+              {activeAccount ? activeAccount.username : 'Not Logged In'}
             </p>
-            <p className="text-[11px] text-zinc-400">Active Player</p>
-          </div>
+            <p className="text-[11px] text-[var(--accent-primary)]">
+              {activeAccount
+                ? `${activeAccount.account_type === 'microsoft' || activeAccount.entitlement_verified ? 'Microsoft Account' : 'Cracked Account'} • Switch`
+                : 'Click to Login (Cracked / MS)'}
+            </p>
+          </button>
           <div className="sm:pl-4">
             <p className="truncate font-display text-xl font-bold text-white">
               {activeProfile ? `${activeProfile.minecraft_version} (${activeProfile.loader})` : 'Ready'}
@@ -452,7 +470,7 @@ export function HomePage() {
           {!activeAccount && (
             <div>
               <label className="mb-1.5 block text-xs font-medium text-zinc-300">
-                Player Name (Local / Offline)
+                Player Name (Cracked Login)
               </label>
               <input
                 required
@@ -520,11 +538,11 @@ export function HomePage() {
         </form>
       </Modal>
 
-      {/* Quick Player Name Modal when profile exists but no account added yet */}
+      {/* Quick Cracked / Microsoft Login Modal when profile exists but no account added yet */}
       <Modal
         open={playerModalOpen}
-        title="Enter Player Name"
-        description="Singleplayer/LAN ke liye local player name daalo, ya Accounts page se Microsoft sign-in karo."
+        title="Cracked Login (Instant Play)"
+        description="Cracked servers, LAN & Singleplayer ke liye username daalo — ya Microsoft Login choose karo."
         onClose={() => !launching && setPlayerModalOpen(false)}
       >
         <form onSubmit={handleCreatePlayerAndLaunch} className="space-y-4">
@@ -538,9 +556,16 @@ export function HomePage() {
             className="input-glass"
           />
           <div className="flex items-center justify-between gap-2 pt-1">
-            <Link to="/accounts" className="text-xs text-[var(--accent-primary)] hover:underline">
-              Microsoft Sign-In →
-            </Link>
+            <button
+              type="button"
+              onClick={() => {
+                setPlayerModalOpen(false);
+                openLoginModal('microsoft');
+              }}
+              className="text-xs text-[var(--accent-primary)] hover:underline"
+            >
+              Use Microsoft Login →
+            </button>
             <div className="flex gap-2">
               <button
                 type="button"
@@ -552,7 +577,7 @@ export function HomePage() {
               </button>
               <button type="submit" disabled={launching} className="btn-primary">
                 <UserPlus className="h-3.5 w-3.5" />
-                {launching ? 'Launching...' : 'Play Now'}
+                {launching ? 'Launching...' : 'Cracked Login & Play'}
               </button>
             </div>
           </div>

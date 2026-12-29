@@ -54,6 +54,8 @@ interface LauncherStore {
   skinModelType: SkinModelPreference;
   skinLayers: SkinLayerVisibility;
   commandPaletteOpen: boolean;
+  loginModalOpen: boolean;
+  loginModalTab: 'cracked' | 'microsoft';
 
   bootstrap: () => Promise<void>;
   refreshProfiles: () => Promise<void>;
@@ -74,6 +76,8 @@ interface LauncherStore {
   setSkinLayer: (key: keyof SkinLayerVisibility, visible: boolean) => void;
   setAllSkinOuterLayers: (visible: boolean) => void;
   setCommandPaletteOpen: (open: boolean) => void;
+  openLoginModal: (tab?: 'cracked' | 'microsoft') => void;
+  setLoginModalOpen: (open: boolean) => void;
   pushToast: (toast: Omit<ToastItem, 'id'>) => void;
   dismissToast: (id: string) => void;
 }
@@ -103,6 +107,8 @@ export const useLauncherStore = create<LauncherStore>((set, get) => ({
     'auto-detect',
   skinLayers: DEFAULT_LAYERS,
   commandPaletteOpen: false,
+  loginModalOpen: false,
+  loginModalTab: 'cracked',
 
   bootstrap: async () => {
     const desktop = isTauriRuntime();
@@ -134,6 +140,7 @@ export const useLauncherStore = create<LauncherStore>((set, get) => ({
         crashes,
         runningSessions,
         sidebarCollapsed: settings?.sidebar_collapsed ?? false,
+        loginModalOpen: accounts.length === 0,
       });
     } catch (err) {
       get().pushToast({
@@ -239,6 +246,8 @@ export const useLauncherStore = create<LauncherStore>((set, get) => ({
     })),
 
   setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
+  openLoginModal: (tab = 'cracked') => set({ loginModalOpen: true, loginModalTab: tab }),
+  setLoginModalOpen: (loginModalOpen) => set({ loginModalOpen }),
 
   pushToast: (toast) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;

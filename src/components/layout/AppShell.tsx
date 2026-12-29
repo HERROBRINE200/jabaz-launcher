@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { AlertCircle, ArrowRight, Bell, Command, Download, Search, Terminal, User } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ALL_NAV_ITEMS, Sidebar } from './Sidebar';
+import { LoginModal } from '@/components/auth/LoginModal';
 import { Modal, StatusPulse, ToastStack } from '@/components/ui/GlassPrimitives';
 import { useLauncherStore } from '@/store/useLauncherStore';
 import { api, isTauriRuntime } from '@/lib/api';
@@ -29,6 +30,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pushToast = useLauncherStore((s) => s.pushToast);
   const paletteOpen = useLauncherStore((s) => s.commandPaletteOpen);
   const setPaletteOpen = useLauncherStore((s) => s.setCommandPaletteOpen);
+  const openLoginModal = useLauncherStore((s) => s.openLoginModal);
 
   const [paletteQuery, setPaletteQuery] = useState('');
 
@@ -243,9 +245,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               )}
             </Link>
 
-            {/* Account Pill */}
-            <Link
-              to="/accounts"
+            {/* Login / Account Pill */}
+            <button
+              type="button"
+              onClick={() => openLoginModal('cracked')}
               className="flex items-center gap-2 rounded-lg border border-white/[0.12] bg-white/[0.06] px-2.5 py-1 text-xs font-medium text-white transition hover:border-white/25 hover:bg-white/[0.11]"
             >
               <span
@@ -254,8 +257,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 <User className="h-2.5 w-2.5" />
               </span>
-              <span>{activeAccount ? activeAccount.username : 'Sign in'}</span>
-            </Link>
+              <span>{activeAccount ? activeAccount.username : 'Login'}</span>
+              {activeAccount && (
+                <span
+                  className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                    activeAccount.account_type === 'microsoft' || activeAccount.entitlement_verified
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : 'bg-amber-500/20 text-amber-200'
+                  }`}
+                >
+                  {activeAccount.account_type === 'microsoft' || activeAccount.entitlement_verified
+                    ? 'MS'
+                    : 'Cracked'}
+                </span>
+              )}
+            </button>
           </div>
         </header>
 
@@ -314,6 +330,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </Modal>
 
+      <LoginModal />
       <ToastStack />
     </div>
   );
